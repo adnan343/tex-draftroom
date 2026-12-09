@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Show the PDF location corresponding to Zed's current LaTeX cursor."""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT_DIRECTIVE = re.compile(r"^\s*%\s*!\s*TeX\s+root\s*=\s*(.+?)\s*$", re.IGNORECASE)
+IGNORED_DIRECTORIES = {".git", ".hg", ".svn", ".venv", "node_modules", "__pycache__"}
+
+
+def root_document(source):
+    with source.open(encoding="utf-8-sig", errors="replace") as document:
+        for line in document:
+            if line.strip() and not line.lstrip().startswith("%"):
+                break
+            if match := ROOT_DIRECTIVE.match(line):
+                return (source.parent / match[1].strip('"')).resolve()
+    return source
+
+
+def matching_pdf(synctex, source, root, workspace, line, column):
+    environment = os.environ.copy()
+    environment.pop("SYNCTEX_VIEWER", None)
+
+    def contains_position(pdf):
+        result = subprocess.run(
+            [synctex, "view", "-i", f"{line}:{column}:{source}", "-o", str(pdf)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env=environment,
+        )
+        if result.returncode == 0:
+            return re.search(r"(?m)^Page:[1-9][0-9]*\s*$", result.stdout)
+        return None
+
+    # Search SyncTeX sidecars to support included sources and custom output names.
+    search_root = workspace if workspace.is_dir() and root.is_relative_to(workspace) else root.parent
+    candidates = {}
+    for folder, directories, files in os.walk(search_root):
+        directories[:] = [name for name in directories if name not in IGNORED_DIRECTORIES]
+        for filename in files:
+            if not filename.endswith((".synctex", ".synctex.gz")):
+                continue
+            stem = filename.removesuffix(".gz").removesuffix(".synctex")
+            pdf = Path(folder, stem + ".pdf")
+            try:
+                candidates[pdf] = (stem == root.stem, pdf.stat().st_mtime_ns)
+            except FileNotFoundError:
+                continue
+
+    for pdf in sorted(candidates, key=candidates.get, reverse=True):
+        if contains_position(pdf):
+            return pdf
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", nargs="?", type=Path, default=os.environ.get("ZED_FILE"))
+    parser.add_argument("line", nargs="?", type=int, default=os.environ.get("ZED_ROW"))
+    parser.add_argument("column", nargs="?", type=int, default=os.environ.get("ZED_COLUMN", "0"))
+    parser.add_argument("workspace", nargs="?", type=Path, default=os.environ.get("ZED_WORKTREE_ROOT", "."))
+    args = parser.parse_args()
+    if args.source is None or args.line is None:
+        parser.error("Open a LaTeX file in Zed and place the cursor on the source line.")
+    source = args.source.resolve()
+    if not source.is_file() or source.suffix.lower() not in {".tex", ".latex", ".ltx", ".sty", ".cls"}:
+        parser.exit(1, "Open a saved LaTeX source file before jumping to the PDF.\n")
+    synctex = shutil.which("synctex")
+    okular = shutil.which("okular")
+    if not synctex or not okular:
+        parser.exit(1, "Both synctex and Okular must be available. Run the installer again.\n")
+    root = root_document(source)
+    pdf = matching_pdf(synctex, source, root, args.workspace.resolve(), args.line, args.column)
+    if pdf is None:
+        parser.exit(1, "No PDF location matched this source line. Build the project in Zed first.\n")
+
+    url = f"{pdf.as_uri()}#src:{args.line}{quote(str(source))}"
+    subprocess.Popen(
+        [okular, "--unique", url],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+if __name__ == "__main__":
+    main()

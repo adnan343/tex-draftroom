@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+latex-workstation-linux.tar.gz
+SHA256SUMS
+
+# Build outputs for the example project
+/examples/**/*.aux
+/examples/**/*.fdb_latexmk
+/examples/**/*.fls
+/examples/**/*.log
+/examples/**/*.out
+/examples/**/*.pdf
+/examples/**/*.synctex*
