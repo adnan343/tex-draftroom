@@ -22,6 +22,10 @@ XDG_CACHE_HOME="$test_profile/cache" \
 ./install.sh --configure-only
 ```
 
-For editor changes, try the [two-page example](examples/two-page) and verify build-on-save, Ctrl+Alt+J, and Okular Shift-click. For system dependency changes, record the distro and version used for verification.
+For editor changes, try the [two-page example](examples/two-page) and verify build-on-save, Ctrl+Alt+J, and the viewer’s inverse-search gesture. For system dependency changes, record the distro and version used for verification.
 
 Keep the installer independent of machine-specific paths. Use upstream sources for software downloads and keep private documents, caches, and build outputs out of commits.
+
+## Check Windows changes
+
+From a Windows checkout, run `py -3 -m py_compile setup.py windows/setup_windows.py bin/latex-jump-to-pdf` and `.\install-windows.cmd -Help`. With the required tools already installed, use `.\install-windows.cmd -ConfigureOnly` from a disposable Windows user profile. Verify build-on-save, Ctrl+Alt+J to SumatraPDF, and double-click to Zed.

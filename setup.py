@@ -3,7 +3,6 @@
 
 import argparse
 import ctypes
-import fcntl
 import hashlib
 import json
 import os
@@ -16,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zipfile
 from copy import deepcopy
 from pathlib import Path, PurePosixPath
 from xml.sax.saxutils import escape
@@ -28,8 +28,12 @@ CTAN = "https://mirror.ctan.org/systems/texlive/tlnet"
 HISTORIC = f"https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/{YEAR}"
 HOME_DIR = Path.home()
 USER_BIN = HOME_DIR / ".local/bin"
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME_DIR / ".config")
-DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME_DIR / ".local/share")
+if os.name == "nt":
+    CONFIG = Path(os.environ["APPDATA"])
+    DATA = Path(os.environ["LOCALAPPDATA"])
+else:
+    CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME_DIR / ".config")
+    DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME_DIR / ".local/share")
 STATE = DATA / "latex-workstation"
 TASK_NAME = "LaTeX: Jump to PDF"
 LATEX_EDITOR = (
@@ -232,32 +236,41 @@ def install_zed(folder):
         return executable("zed")
 
 
-def install_texlab(arch, folder):
+def install_texlab(arch, folder, *, windows=False, configure_only=False):
+    executable_name = "texlab.exe" if windows else "texlab"
+    target = STATE / "bin" / executable_name
     try:
-        existing = executable("texlab")
+        existing = target if target.is_file() else executable(executable_name)
         command_output(existing, "--version")
         return existing
-    except (RuntimeError, subprocess.CalledProcessError):
-        metadata = folder / "texlab-release.json"
-        fetch(f"https://api.github.com/repos/latex-lsp/texlab/releases/tags/v{TEXLAB_VERSION}", metadata)
-        name = f"texlab-{arch}-linux.tar.gz"
-        asset = next((entry for entry in json.loads(metadata.read_text())["assets"]
-                      if entry["name"] == name), None)
-        if asset is None or not re.fullmatch(r"sha256:[0-9a-f]{64}", (asset.get("digest") or "")):
-            raise RuntimeError(f"Could not verify the upstream checksum for {name}.")
-        archive = folder / name
-        fetch(f"https://github.com/latex-lsp/texlab/releases/download/v{TEXLAB_VERSION}/{name}", archive)
-        if "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest() != asset["digest"]:
-            raise RuntimeError("The Texlab download failed the published SHA-256 check.")
-        target = STATE / "bin/texlab"
+    except (RuntimeError, subprocess.CalledProcessError, OSError):
+        if configure_only:
+            raise RuntimeError("Install a working Texlab before using the configuration-only option.")
+
+    metadata = folder / "texlab-release.json"
+    fetch(f"https://api.github.com/repos/latex-lsp/texlab/releases/tags/v{TEXLAB_VERSION}", metadata)
+    platform_name = "windows.zip" if windows else "linux.tar.gz"
+    name = f"texlab-{arch}-{platform_name}"
+    asset = next((entry for entry in json.loads(metadata.read_text())["assets"]
+                  if entry["name"] == name), None)
+    if asset is None or not re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""):
+        raise RuntimeError(f"Could not verify the upstream checksum for {name}.")
+    archive = folder / name
+    fetch(f"https://github.com/latex-lsp/texlab/releases/download/v{TEXLAB_VERSION}/{name}", archive)
+    if "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest() != asset["digest"]:
+        raise RuntimeError("The Texlab download failed the published SHA-256 check.")
+    if windows:
+        with zipfile.ZipFile(archive) as payload:
+            write_file(target, payload.read(executable_name), mode=0o755)
+    else:
         with tarfile.open(archive, "r:gz") as payload:
-            entry = payload.getmember("texlab")
+            entry = payload.getmember(executable_name)
             if not entry.isfile():
                 raise RuntimeError("The Texlab archive does not contain the expected executable.")
             with payload.extractfile(entry) as data:
                 write_file(target, data.read(), mode=0o755)
-        command_output(target, "--version")
-        return target
+    command_output(target, "--version")
+    return target
 
 
 def install_extension(folder):
@@ -303,7 +316,7 @@ def write_file(path, content, mode=0o644, backup=False):
         mode = path.stat().st_mode & 0o777
         if backup:
             BACKUPS.mkdir(mode=0o700, parents=True, exist_ok=True)
-            key = path.relative_to(CONFIG).as_posix().replace("/", "__")
+            key = path.relative_to(CONFIG).as_posix().replace("/", "__") if path.is_relative_to(CONFIG) else path.name
             (BACKUPS / key).write_bytes(previous)
             (BACKUPS / key).chmod(0o600)
     destination = path.resolve(strict=True) if path.is_symlink() else path
@@ -357,7 +370,7 @@ def save_json_when_changed(path, previous, replacement):
                    mode=0o600, backup=True)
 
 
-def configure_zed(latexmk, forward, texlab, okular, *, auto_extension):
+def configure_zed(latexmk, texlab, viewer, viewer_args, task):
     directory = CONFIG / "zed"
     settings_path = directory / "settings.json"
     tasks_path = directory / "tasks.json"
@@ -368,6 +381,7 @@ def configure_zed(latexmk, forward, texlab, okular, *, auto_extension):
 
     settings = deepcopy(original_settings)
     changes = {
+        "auto_install_extensions": {"latex": True},
         "lsp": {"texlab": {
             "binary": {"path": str(texlab)},
             "settings": {"texlab": {
@@ -378,20 +392,15 @@ def configure_zed(latexmk, forward, texlab, okular, *, auto_extension):
                     "forwardSearchAfter": True,
                 },
                 "forwardSearch": {
-                    "executable": str(okular),
-                    "args": ["--unique", "--noraise", "file:%p#src:%l%f"],
+                    "executable": str(viewer),
+                    "args": viewer_args,
                 },
             }},
         }},
     }
-    if auto_extension:
-        changes["auto_install_extensions"] = {"latex": True}
     update_settings(settings, changes)
 
-    task = {
-        "label": TASK_NAME, "command": shlex.quote(str(forward)), "reveal": "no_focus",
-        "hide": "on_success", "show_command": False,
-    }
+    task = {"label": TASK_NAME, "reveal": "no_focus", "hide": "on_success", "show_command": False, **task}
     tasks = [item for item in original_tasks if not isinstance(item, dict) or item.get("label") != TASK_NAME]
     tasks.append(task)
     keymap = deepcopy(original_keymap)
@@ -426,9 +435,9 @@ def configure_okular(zed):
     write_file(config, contents, mode=0o600, backup=True)
 
 
-def configure_latexmk():
-    rc = CONFIG / "latexmk/latexmkrc"
+def configure_latexmk(rc=None):
     legacy = HOME_DIR / ".latexmkrc"
+    rc = rc or CONFIG / "latexmk/latexmkrc"
     contents = rc.read_text() if rc.exists() else (legacy.read_text() if legacy.is_file() else "")
     begin, end = "# BEGIN LaTeX Workstation defaults", "# END LaTeX Workstation defaults"
     contents = re.sub(rf"(?ms)^{re.escape(begin)}\n.*?^{re.escape(end)}\n?", "", contents).lstrip("\n")
@@ -542,6 +551,8 @@ print("TeX Live")
 
 
 def main():
+    import fcntl
+
     if sys.version_info < (3, 9):
         raise RuntimeError("Python 3.9 or later is required.")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -600,8 +611,11 @@ def install(args, arch, staging):
     make_launcher(STATE / "bin/latexmk", latexmk, tex_bin)
     make_launcher(STATE / "bin/latex-jump-to-pdf", helper, tex_bin)
     verify_toolchain(STATE / "bin/latexmk", tex_bin, staging)
-    configure_zed(STATE / "bin/latexmk", STATE / "bin/latex-jump-to-pdf", texlab, okular,
-                  auto_extension=True)
+    configure_zed(
+        STATE / "bin/latexmk", texlab, okular,
+        ["--unique", "--noraise", "file:%p#src:%l%f"],
+        {"command": shlex.quote(str(STATE / "bin/latex-jump-to-pdf"))},
+    )
     configure_okular(zed)
     if not args.configure_only:
         configure_fonts(tex_bin)

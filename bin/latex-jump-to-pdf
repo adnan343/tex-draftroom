@@ -72,22 +72,28 @@ def main():
     source = args.source.resolve()
     if not source.is_file() or source.suffix.lower() not in {".tex", ".latex", ".ltx", ".sty", ".cls"}:
         parser.exit(1, "Open a saved LaTeX source file before jumping to the PDF.\n")
-    synctex = shutil.which("synctex")
-    okular = shutil.which("okular")
-    if not synctex or not okular:
-        parser.exit(1, "Both synctex and Okular must be available. Run the installer again.\n")
+    windows = os.name == "nt"
+    viewer_name = "SumatraPDF" if windows else "Okular"
+    synctex = os.environ.get("LATEX_WORKSTATION_SYNCTEX") or shutil.which("synctex")
+    viewer = os.environ.get("LATEX_WORKSTATION_VIEWER") or shutil.which(viewer_name.lower())
+    if not synctex or not viewer:
+        parser.exit(1, f"Both synctex and {viewer_name} must be available. Run the installer again.\n")
     root = root_document(source)
     pdf = matching_pdf(synctex, source, root, args.workspace.resolve(), args.line, args.column)
     if pdf is None:
         parser.exit(1, "No PDF location matched this source line. Build the project in Zed first.\n")
 
-    url = f"{pdf.as_uri()}#src:{args.line}{quote(str(source))}"
+    if windows:
+        command = [viewer, "-reuse-instance", "-forward-search", str(source), str(args.line), str(pdf)]
+    else:
+        url = f"{pdf.as_uri()}#src:{args.line}{quote(str(source))}"
+        command = [viewer, "--unique", url]
     subprocess.Popen(
-        [okular, "--unique", url],
+        command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        start_new_session=True,
+        start_new_session=not windows,
     )
 
 
