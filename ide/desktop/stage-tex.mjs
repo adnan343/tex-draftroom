@@ -6,12 +6,11 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { texPlatform } from './workspace.mjs';
 
-const tinytexVersion = '2026.12.04';
-const tinytexRelease = 'https://github.com/rstudio/tinytex-releases/releases/download/v' + tinytexVersion;
 const tinytexArchives = {
-  linux: ['TinyTeX-linux-x86_64-v' + tinytexVersion + '.tar.xz', '4623bb08cc7f7e591005d057f926d88b037bc8693222eb577140122a5a6058ea'],
-  win32: ['TinyTeX-windows-v' + tinytexVersion + '.exe', '4637f6112755e605ff26c2144e64b3e2642148d9d294838e493ab812c047811b'],
-  darwin: ['TinyTeX-darwin-v' + tinytexVersion + '.tar.xz', 'c6b2be2473875aca88d46377b02747ec894e74622179c47c5211841be5be6e73']
+  linux: ['2026.12.04', 'linux-x86_64', 'tar.xz', '4623bb08cc7f7e591005d057f926d88b037bc8693222eb577140122a5a6058ea'],
+  win32: ['2026.12.04', 'windows', 'exe', '4637f6112755e605ff26c2144e64b3e2642148d9d294838e493ab812c047811b'],
+  // The December Apple Silicon Biber binary requires macOS 27. Keep its predecessor with the matching BibLaTeX.
+  darwin: ['2026.11', 'darwin', 'tar.xz', 'a54a3a16aca1717580b1cc0e4965791487c0650a450d1502dda457dd68e41962']
 };
 const perlVersion = '5.42.2';
 const perlName = 'perl-' + perlVersion + '.tar.xz';
@@ -123,7 +122,9 @@ async function configureTex(root) {
 
 export async function stageBundledTex() {
   if (!texPlatform) throw new Error('Bundled LaTeX is unavailable for ' + process.platform + ' ' + process.arch);
-  const [name, digest] = tinytexArchives[process.platform];
+  const [tinytexVersion, variant, extension, digest] = tinytexArchives[process.platform];
+  const name = 'TinyTeX-' + variant + '-v' + tinytexVersion + '.' + extension;
+  const tinytexRelease = 'https://github.com/rstudio/tinytex-releases/releases/download/v' + tinytexVersion;
   const release = resolve('release');
   const downloads = join(release, 'bundled-tex-downloads');
   const linux = process.platform === 'linux';
