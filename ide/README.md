@@ -4,13 +4,13 @@ Open a LaTeX project folder, edit its source, and compile a PDF with the TeX ins
 
 ## Download and launch
 
-Download the archive for your operating system and CPU. Install TeX Live with `latexmk` and `synctex` for compiling and navigating projects. [IDE v0.1.1 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.1.1)
+Download the archive for your operating system and CPU. Install TeX Live with `latexmk` and `synctex` for compiling and navigating projects. [IDE v0.1.2 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.1.2)
 
 ### Linux x64
 
 ```sh
-sha256sum tex-draftroom-ide-0.1.1-linux-x64.tar.gz
-tar -xzf tex-draftroom-ide-0.1.1-linux-x64.tar.gz
+sha256sum tex-draftroom-ide-0.1.2-linux-x64.tar.gz
+tar -xzf tex-draftroom-ide-0.1.2-linux-x64.tar.gz
 cd "TeX Draftroom-linux-x64"
 ./tex-draftroom
 ```
@@ -20,7 +20,7 @@ cd "TeX Draftroom-linux-x64"
 Extract the entire ZIP using **Extract All**, open **TeX Draftroom-win32-x64**, and launch `tex-draftroom.exe`. Keep the executable alongside its DLLs and `resources` folder. The build is unsigned.
 
 ```powershell
-Get-FileHash .\tex-draftroom-ide-0.1.1-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\tex-draftroom-ide-0.1.2-windows-x64.zip -Algorithm SHA256
 ```
 
 ### macOS 13 or later
@@ -30,7 +30,7 @@ Choose the Apple Silicon (`arm64`) archive for an Apple M-series chip, or the In
 The bundled app uses an ad-hoc signature. If macOS asks you to approve it, first verify the archive hash, then follow Apple’s per-app instructions. [Apple’s app-opening guide](https://support.apple.com/en-us/102445)
 
 ```sh
-shasum -a 256 tex-draftroom-ide-0.1.1-macos-arm64.zip
+shasum -a 256 tex-draftroom-ide-0.1.2-macos-arm64.zip
 ```
 
 Use the `macos-x64.zip` filename on Intel. On each platform, compare the reported hash with the corresponding line in the release’s `SHA256SUMS` file.
