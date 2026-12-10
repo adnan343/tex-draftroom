@@ -1,0 +1,32 @@
+{
+  "name": "tex-draftroom-ide",
+  "productName": "TeX Draftroom",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "description": "A local LaTeX editor with an integrated PDF preview",
+  "license": "MIT",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "build": "vite build",
+    "start": "pnpm run build && electron .",
+    "test": "node --test test/*.test.mjs",
+    "package": "pnpm run build && node desktop/package.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/language": "6.13.1",
+    "@codemirror/legacy-modes": "6.5.5",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@electron/packager": "20.3.1",
+    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@lezer/highlight": "1.2.5",
+    "codemirror": "6.0.2",
+    "electron": "45.7.0",
+    "pdfjs-dist": "6.5.438",
+    "vite": "8.4.2"
+  }
+}

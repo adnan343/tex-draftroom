@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
+  <title>TeX Draftroom</title>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="identity">
+        <span class="brand-mark" aria-hidden="true"><span>TeX</span></span>
+        <span class="brand-name">Draftroom</span>
+      </div>
+      <div class="project-actions">
+        <button class="button subtle" id="open-project" type="button" title="Open project folder" data-icon="folder-open"><span>Open folder</span></button>
+        <button class="button subtle" id="new-project" type="button" title="New project" data-icon="plus"><span>New project</span></button>
+      </div>
+      <div class="compile-actions">
+        <button class="button subtle icon-button pane-toggle" id="toggle-sidebar" type="button" title="Toggle project sidebar" aria-label="Toggle project sidebar" aria-controls="sidebar" aria-expanded="true" data-icon="panel"></button>
+        <button class="button subtle icon-button" id="theme-toggle" type="button" title="Appearance" aria-label="Appearance" popovertarget="theme-menu" data-icon="monitor"></button>
+        <div id="theme-menu" class="theme-menu" popover>
+          <fieldset>
+            <legend>Appearance</legend>
+            <label data-icon="monitor"><span>System</span><input type="radio" name="appearance" value="system" checked></label>
+            <label data-icon="sun"><span>Light</span><input type="radio" name="appearance" value="light"></label>
+            <label data-icon="moon"><span>Dark</span><input type="radio" name="appearance" value="dark"></label>
+          </fieldset>
+        </div>
+        <button class="button subtle icon-button" id="settings" type="button" title="Build settings" aria-label="Build settings" data-icon="sliders"></button>
+        <button class="button primary" id="compile" type="button" title="Build PDF (Ctrl or Command + Enter)" data-icon="play"><span>Compile</span></button>
+      </div>
+    </header>
+
+    <main class="workspace" id="workspace">
+      <aside class="sidebar" id="sidebar" aria-label="Project navigation">
+        <header class="project-heading">
+          <span class="project-mark" data-icon="notebook" aria-hidden="true"></span>
+          <div><h1 id="project-name">Project</h1><div id="root-label" class="root-label"></div></div>
+        </header>
+        <section class="files-section" aria-labelledby="files-label">
+          <div class="section-header">
+            <h2 id="files-label">Files</h2>
+            <button id="new-file" class="icon-button" title="New file" aria-label="New file" data-icon="file-plus" type="button"></button>
+          </div>
+          <div id="file-tree" class="file-tree"></div>
+        </section>
+        <section class="outline-section" aria-labelledby="outline-label">
+          <div class="section-header"><h2 id="outline-label">Outline</h2></div>
+          <nav id="outline" aria-label="Document outline"></nav>
+        </section>
+        <div class="toolchain" id="toolchain"><span class="status-dot"></span><span>Checking TeX</span></div>
+      </aside>
+
+      <section class="source-pane" aria-label="LaTeX source">
+        <header class="editor-header">
+          <div id="tabs" class="tabs" aria-label="Open files"></div>
+          <div class="editor-actions">
+            <button class="icon-button" id="save" type="button" title="Save source (Ctrl or Command + S)" aria-label="Save source" data-icon="save"></button>
+            <button class="icon-button" id="forward" type="button" title="Jump to PDF (Ctrl or Command + Alt + J)" aria-label="Jump to PDF" data-icon="arrow-right"></button>
+          </div>
+        </header>
+        <div id="editor" class="editor"></div>
+        <div id="editor-empty" class="empty-state"><span class="empty-icon" data-icon="file"></span><p>Open a source file</p></div>
+        <section id="log-panel" class="log-panel" aria-label="Build output" hidden>
+          <header><h2>Build output</h2><button class="icon-button" id="log-close" type="button" title="Close build output" aria-label="Close build output" data-icon="x"></button></header>
+          <div id="diagnostics"></div>
+          <pre id="build-log"></pre>
+        </section>
+      </section>
+
+      <div id="splitter" class="splitter" role="separator" aria-label="Resize source and PDF panes" aria-orientation="vertical" aria-valuemin="28" aria-valuemax="70" aria-valuenow="49" tabindex="0"></div>
+
+      <section class="preview-pane" aria-labelledby="preview-label">
+        <header class="preview-header">
+          <h2 id="preview-label" data-icon="pdf"><span>PDF preview</span></h2>
+          <div class="pdf-controls">
+            <div class="control-group">
+              <button class="icon-button" id="page-prev" type="button" title="Previous page" aria-label="Previous page" data-icon="chevron-left"></button>
+              <span id="page-count" class="page-count">– / –</span>
+              <button class="icon-button" id="page-next" type="button" title="Next page" aria-label="Next page" data-icon="chevron-right"></button>
+            </div>
+            <div class="control-group zoom-controls">
+              <button class="icon-button" id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out" data-icon="minus"></button>
+              <button class="button zoom-label" id="zoom-fit" type="button" title="Fit to pane">Fit</button>
+              <button class="icon-button" id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in" data-icon="plus"></button>
+            </div>
+            <button class="icon-button" id="export" type="button" title="Export PDF" aria-label="Export PDF" data-icon="download"></button>
+          </div>
+        </header>
+        <div class="preview-scroll" id="preview-scroll">
+          <div class="empty-state" id="preview-empty">
+            <span class="empty-icon" data-icon="pdf"></span><p>Build your project to see its PDF</p>
+          </div>
+          <div class="page-holder" id="page-holder" hidden>
+            <div class="paper" id="paper">
+              <canvas id="pdf-canvas" role="img" aria-label="Rendered PDF page"></canvas>
+              <span class="sync-mark" id="sync-mark" hidden></span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <div class="status-start" id="build-status" aria-live="polite"><span class="status-dot"></span><span>Ready to build</span></div>
+      <button class="status-log" id="log-toggle" type="button" aria-expanded="false" data-icon="terminal"><span>Build log</span></button>
+      <div class="position" id="cursor-status">Ln 1, Col 1</div>
+    </footer>
+    <div id="notice" class="notice" hidden role="status"></div>
+  </div>
+
+  <dialog id="build-settings" class="dialog" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <header class="dialog-header"><h2 id="settings-title">Build settings</h2><button type="button" class="icon-button dialog-close" aria-label="Close settings" data-icon="x"></button></header>
+      <label>Root document<select id="main-file"></select></label>
+      <label>Compiler
+        <select id="engine">
+          <option value="pdf">pdfLaTeX</option><option value="xe">XeLaTeX</option>
+          <option value="lua">LuaLaTeX</option><option value="project">Project latexmk defaults</option>
+        </select>
+      </label>
+      <label class="toggle"><input id="build-on-save" type="checkbox" checked> Build on save</label>
+      <footer><button type="submit" class="button primary">Done</button></footer>
+    </form>
+  </dialog>
+  <dialog id="name-dialog" class="dialog" aria-labelledby="name-title">
+    <form id="name-form">
+      <header class="dialog-header"><h2 id="name-title"></h2><button type="button" class="icon-button dialog-close" aria-label="Cancel" data-icon="x"></button></header>
+      <label id="name-label">Name<input id="name-input" type="text" required autocomplete="off"></label>
+      <footer><button class="button primary" type="submit">Create</button></footer>
+    </form>
+  </dialog>
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>

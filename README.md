@@ -1,6 +1,18 @@
 # TeX Draftroom
 
-Write and compile LaTeX locally on **Linux, Windows, and macOS** with **VS Code or Zed** and **full TeX Live 2026**. Both editors build on save and support jumps between the source and the rendered PDF. VS Code uses **LaTeX Workshop** and its built-in PDF tab. Zed uses **Okular** on Linux, **SumatraPDF** on Windows, and **Skim** on macOS.
+TeX Draftroom is a standalone desktop LaTeX IDE with a project browser, a source editor, and a PDF preview. It compiles with your local TeX installation and uses SyncTeX to jump between source and PDF.
+
+## Desktop IDE
+
+**IDE v0.1.1** is available as a portable build for **Linux x64**. Extract the archive and run `tex-draftroom` from the extracted folder. The app uses your local TeX Live installation with `latexmk` and `synctex`. The editable **Field Notes** example opens on first launch. [Download Linux x64](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.1.1/tex-draftroom-ide-0.1.1-linux-x64.tar.gz) · [Release notes and checksum](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.1.1)
+
+The IDE opens regular LaTeX project folders, including extracted Overleaf exports. It supports build-on-save, selectable compilers, clickable build errors, PDF export, and two-way SyncTeX.
+
+Use **Appearance** in the top toolbar to choose **System**, **Light**, or **Dark**. It follows your operating system by default and remembers any override across restarts. [IDE guide and source build instructions](ide/README.md)
+
+## VS Code and Zed installers
+
+The setup packages configure **VS Code** or **Zed** with **full TeX Live 2026** on Linux, Windows, and macOS. VS Code uses LaTeX Workshop and its built-in PDF tab. Zed uses Okular on Linux, SumatraPDF on Windows, and Skim on macOS.
 
 ## Quick start
 

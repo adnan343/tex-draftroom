@@ -1,0 +1,5 @@
+allowBuilds:
+  electron: true
+  '@napi-rs/canvas': false
+minimumReleaseAgeExclude:
+  - electron@45.7.0

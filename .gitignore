@@ -4,6 +4,9 @@ tex-draftroom-linux.tar.gz
 tex-draftroom-macos.tar.gz
 tex-draftroom-windows.zip
 SHA256SUMS
+/ide/node_modules/
+/ide/dist/
+/ide/release/
 
 # Build outputs for the example project
 /examples/**/*.aux
