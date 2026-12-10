@@ -1,6 +1,6 @@
 # LaTeX Workstation
 
-Local LaTeX on **Linux and Windows** with **Zed** and **full TeX Live 2026**. Save to rebuild the PDF, then use SyncTeX to jump between the source and the rendered document. The Linux installer configures **Okular**. The Windows installer configures **SumatraPDF**.
+Local LaTeX on **Linux, Windows, and macOS** with **Zed** and **full TeX Live 2026**. Save to rebuild the PDF, then use SyncTeX to jump between the source and the rendered document. The installers configure **Okular** on Linux, **SumatraPDF** on Windows, and **Skim** on macOS.
 
 ## Quick start
 
@@ -28,9 +28,22 @@ Set-Location .\latex-workstation
 
 For an integrity check, run `Get-FileHash .\latex-workstation-windows.zip -Algorithm SHA256` before extracting and compare it with the matching entry in `SHA256SUMS` from the release. Close Zed and SumatraPDF before running the installer. If Zed or your terminal was already open during setup, start it again from the Start menu.
 
+### macOS
+
+Download `latex-workstation-macos.tar.gz` from the [latest release](https://github.com/adnan343/latex-workstation/releases/latest). Quit Zed and Skim if they are open. From your download directory, run these commands in Terminal using your normal macOS account.
+
+```bash
+shasum -a 256 latex-workstation-macos.tar.gz
+tar -xzf latex-workstation-macos.tar.gz
+cd latex-workstation
+./install-macos.sh
+```
+
+Compare the hash with the matching entry in `SHA256SUMS` before extracting. The installer selects native tools for Apple Silicon or Intel. It uses signed system installers for MacTeX and Python if needed, which can prompt for an admin password. It puts missing desktop apps in `~/Applications`.
+
 ### Install from source
 
-Clone [the repository](https://github.com/adnan343/latex-workstation) and run `./install.sh` on Linux or `.\install-windows.cmd` in Windows PowerShell. The installers download upstream tools and need an internet connection and at least 6 GiB of free disk space. Linux uses `sudo` for missing system dependencies. Windows uses WinGet to install missing desktop apps and Python for the current user.
+Clone the repository and run `./install.sh` on Linux, `.\install-windows.cmd` in Windows PowerShell, or `./install-macos.sh` on macOS. The installers download upstream tools and need an internet connection. Allow at least 6 GiB of free space on Linux or Windows and 16 GiB for a fresh MacTeX installation on macOS. Linux uses `sudo` for missing system dependencies. Windows uses WinGet to install missing desktop apps and Python for the current user. [Repository](https://github.com/adnan343/latex-workstation)
 
 ## Compatibility
 
@@ -38,7 +51,9 @@ The automatic installer targets desktop Linux on **x86-64 or ARM64** with glibc 
 
 On Windows the automatic installer targets **Windows 11 x86-64**, with [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/) and a DirectX 11-compatible GPU for Zed. It uses Windows PowerShell to bootstrap Python 3.11 or newer, Zed, and SumatraPDF when missing. TeX Live defaults to `%LOCALAPPDATA%\texlive\2026`. Choose a writable ASCII-only path with `-TexDirectory` if the default path contains non-ASCII characters.
 
-Linux verification covered all three LaTeX engines, Biber, `minted`, and both SyncTeX directions in an isolated Fedora profile. Windows verification details are recorded in each release's notes.
+The Mac installer targets **macOS 12 (Monterey) or later** on **Apple Silicon and Intel**. Full MacTeX installs TeX Live 2026 system-wide. The installer uses Python 3.11–3.13 for compatibility with MacTeX 2026's bundled `minted`. [Zed macOS requirements](https://zed.dev/docs/macos) · [MacTeX](https://tug.org/mactex/)
+
+Release notes describe the verification performed for each installer.
 
 ## Editing and previewing
 
@@ -46,12 +61,15 @@ Open your project folder in Zed. When Zed prompts you about a project you trust,
 
 | Action | Shortcut |
 | --- | --- |
-| Build or refresh the PDF | **Ctrl+S** in Zed |
-| Jump from code to the PDF | Click a source line in Zed, then press **Ctrl+Alt+J** |
+| Build or refresh the PDF | **Ctrl+S** on Linux or Windows, **Command+S** on macOS |
+| Jump from code to the PDF | Click a source line in Zed, then press **Ctrl+Alt+J** on Linux or Windows, or **Command+Option+J** on macOS |
 | Jump from the PDF to code on Linux | **Shift+left-click** rendered text in Okular's **Browse** mode |
 | Jump from the PDF to code on Windows | **Double-click** rendered text in SumatraPDF |
+| Jump from the PDF to code on macOS | **Shift+Command-click** rendered text in Skim |
 
-The [two-page example](examples/two-page) demonstrates both jumps. Open that folder in Zed, save `main.tex`, then jump from the sentence in `sections/second-page.tex` to page two. Shift-click it in Okular or double-click it in SumatraPDF to return to the included file.
+Open the two-page example in Zed, save `main.tex`, then use your source shortcut on the sentence in `sections/second-page.tex` to jump to page two. Use your PDF viewer's gesture to return to the included file. [Two-page example](examples/two-page)
+
+On macOS, allow the Automation prompt if Zed asks to control Skim when you build or jump to the PDF.
 
 ### Importing an Overleaf project
 
@@ -74,7 +92,13 @@ source "${XDG_CONFIG_HOME:-$HOME/.config}/latex-workstation/env.sh"
 latexmk main.tex
 ```
 
-The Linux environment file is generated by the full installer. The Windows installer adds TeX Live to your user Path for new terminals. Run `latexmk main.tex` in a new Windows terminal. In configuration-only mode, use the path from your existing TeX installation.
+The Linux environment file is generated by the full installer. On Windows, run `latexmk main.tex` in a new terminal. On macOS, use the same build launcher as Zed so `minted` has the selected Python on its path.
+
+```bash
+"$HOME/Library/Application Support/latex-workstation/bin/latexmk" main.tex
+```
+
+In configuration-only mode, put the existing TeX installation on your path before setup if it is outside its usual location.
 
 ## Installation options
 
@@ -100,15 +124,24 @@ The installer selects current CTAN while it serves TeX Live 2026, then uses the 
 
 The Windows installer records its TeX Live log under `%LOCALAPPDATA%\latex-workstation\texlive-install.log` and keeps backups of changed configuration under `%LOCALAPPDATA%\latex-workstation\backups`.
 
+### macOS
+
+| Command | Behavior |
+| --- | --- |
+| `./install-macos.sh --configure-only` | Uses existing Python 3.11–3.13, Zed, Skim, Texlab, and TeX. The LaTeX extension installs on Zed's next launch if needed. |
+
+The installer looks for Zed and Skim in `~/Applications` and `/Applications`. It sets Skim's custom Sync editor to Zed and refreshes the PDF after a successful build. It backs up changed Zed settings, latexmk defaults, and existing Skim preferences under `~/Library/Application Support/latex-workstation/backups`.
+
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
 | Saving produces no PDF | Open the main `.tex` file and check the build log. If Zed opened the project in Restricted Mode, trust the folder if you recognize it. |
-| Ctrl+Alt+J finds no PDF location | Save and wait for the build. Keep the PDF and its `.synctex.gz` file together inside the project folder. |
-| Clicking the PDF opens another editor or does nothing | In Okular, use **Browse** mode and Shift-click. In SumatraPDF, double-click. Close and reopen the viewer so it loads the configured inverse-search command. |
+| The source shortcut finds no PDF location | Save and wait for the build. Keep the PDF and its `.synctex.gz` file together inside the project folder. |
+| Clicking the PDF opens another editor or does nothing | Use Shift-click in Okular's **Browse** mode, double-click in SumatraPDF, or Shift+Command-click in Skim. Quit and reopen the viewer so it loads the configured inverse-search command. |
+| macOS builds but Skim does not respond | Open Skim once from Applications. Check **System Settings → Privacy & Security → Automation** for permission to control Skim. On Monterey, use **System Preferences → Security & Privacy → Privacy → Automation**. |
 | WinGet is missing or fails to locate the apps | Install or update App Installer from Microsoft Store. The package uses the WinGet community source for the official app installers. |
-| TeX Live download stalls | Rerun the installer or select another 2026 mirror with `--tex-repository`. The installer log is at `${XDG_DATA_HOME:-$HOME/.local/share}/latex-workstation/texlive-install.log`. |
+| Linux TeX Live download stalls | Rerun the installer or select another 2026 mirror with `--tex-repository`. The installer log is at `${XDG_DATA_HOME:-$HOME/.local/share}/latex-workstation/texlive-install.log`. |
 | Output differs from Overleaf | Compare the compiler, TeX Live version, and fonts in the project. |
 
 ## Contributing and license
@@ -121,3 +154,4 @@ The installer and example are available under the [MIT License](LICENSE). Downlo
 - [Zed tasks and shortcuts](https://zed.dev/docs/tasks)
 - [Okular inverse search](https://docs.kde.org/stable_kf6/en/okular/okular/inverse_search.html)
 - [SumatraPDF LaTeX integration](https://www.sumatrapdfreader.org/docs/LaTeX-integration)
+- [Skim and SyncTeX](https://skim-app.sourceforge.io/manual/SkimHelp_46.html)

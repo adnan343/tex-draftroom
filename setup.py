@@ -31,6 +31,9 @@ USER_BIN = HOME_DIR / ".local/bin"
 if os.name == "nt":
     CONFIG = Path(os.environ["APPDATA"])
     DATA = Path(os.environ["LOCALAPPDATA"])
+elif sys.platform == "darwin":
+    CONFIG = HOME_DIR / ".config"
+    DATA = HOME_DIR / "Library/Application Support"
 else:
     CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME_DIR / ".config")
     DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME_DIR / ".local/share")
@@ -236,7 +239,7 @@ def install_zed(folder):
         return executable("zed")
 
 
-def install_texlab(arch, folder, *, windows=False, configure_only=False):
+def install_texlab(arch, folder, *, windows=False, macos=False, configure_only=False):
     executable_name = "texlab.exe" if windows else "texlab"
     target = STATE / "bin" / executable_name
     try:
@@ -249,7 +252,7 @@ def install_texlab(arch, folder, *, windows=False, configure_only=False):
 
     metadata = folder / "texlab-release.json"
     fetch(f"https://api.github.com/repos/latex-lsp/texlab/releases/tags/v{TEXLAB_VERSION}", metadata)
-    platform_name = "windows.zip" if windows else "linux.tar.gz"
+    platform_name = "windows.zip" if windows else "macos.tar.gz" if macos else "linux.tar.gz"
     name = f"texlab-{arch}-{platform_name}"
     asset = next((entry for entry in json.loads(metadata.read_text())["assets"]
                   if entry["name"] == name), None)
@@ -274,7 +277,8 @@ def install_texlab(arch, folder, *, windows=False, configure_only=False):
 
 
 def install_extension(folder):
-    installed = DATA / "zed/extensions/installed"
+    zed_directory = "Zed" if sys.platform == "darwin" else "zed"
+    installed = DATA / zed_directory / "extensions/installed"
     target = installed / "latex"
 
     def valid(extension):
@@ -370,7 +374,7 @@ def save_json_when_changed(path, previous, replacement):
                    mode=0o600, backup=True)
 
 
-def configure_zed(latexmk, texlab, viewer, viewer_args, task):
+def configure_zed(latexmk, texlab, viewer, viewer_args, task, *, shortcut="ctrl-alt-j"):
     directory = CONFIG / "zed"
     settings_path = directory / "settings.json"
     tasks_path = directory / "tasks.json"
@@ -407,10 +411,10 @@ def configure_zed(latexmk, texlab, viewer, viewer_args, task):
     binding = ["task::Spawn", {"task_name": TASK_NAME}]
     for item in keymap:
         if isinstance(item, dict) and item.get("context") == LATEX_EDITOR and isinstance(item.get("bindings"), dict):
-            item["bindings"]["ctrl-alt-j"] = binding
+            item["bindings"][shortcut] = binding
             break
     else:
-        keymap.append({"context": LATEX_EDITOR, "bindings": {"ctrl-alt-j": binding}})
+        keymap.append({"context": LATEX_EDITOR, "bindings": {shortcut: binding}})
 
     save_json_when_changed(settings_path, original_settings, settings)
     save_json_when_changed(tasks_path, original_tasks, tasks)

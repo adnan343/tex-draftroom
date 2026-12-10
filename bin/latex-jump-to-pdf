@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
@@ -73,9 +74,10 @@ def main():
     if not source.is_file() or source.suffix.lower() not in {".tex", ".latex", ".ltx", ".sty", ".cls"}:
         parser.exit(1, "Open a saved LaTeX source file before jumping to the PDF.\n")
     windows = os.name == "nt"
-    viewer_name = "SumatraPDF" if windows else "Okular"
+    macos = sys.platform == "darwin"
+    viewer_name = "SumatraPDF" if windows else "Skim" if macos else "Okular"
     synctex = os.environ.get("LATEX_WORKSTATION_SYNCTEX") or shutil.which("synctex")
-    viewer = os.environ.get("LATEX_WORKSTATION_VIEWER") or shutil.which(viewer_name.lower())
+    viewer = os.environ.get("LATEX_WORKSTATION_VIEWER") or shutil.which("displayline" if macos else viewer_name.lower())
     if not synctex or not viewer:
         parser.exit(1, f"Both synctex and {viewer_name} must be available. Run the installer again.\n")
     root = root_document(source)
@@ -85,6 +87,9 @@ def main():
 
     if windows:
         command = [viewer, "-reuse-instance", "-forward-search", str(source), str(args.line), str(pdf)]
+    elif macos:
+        subprocess.run([viewer, "-r", str(args.line), str(pdf), str(source)], check=True)
+        return
     else:
         url = f"{pdf.as_uri()}#src:{args.line}{quote(str(source))}"
         command = [viewer, "--unique", url]

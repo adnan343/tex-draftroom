@@ -1,6 +1,6 @@
 # Contributing
 
-For an installation or navigation bug, include the distribution and release, CPU architecture, Zed and Okular versions, the installer command you ran, and the relevant error output. Use a small example project or a snippet that reproduces the problem. Review logs for private filenames or project data before posting.
+For an installation or navigation bug, include the operating system and version, CPU architecture, Zed and PDF viewer versions, the installer command you ran, and the relevant error output. Use a small example project or a snippet that reproduces the problem. Review logs for private filenames or project data before posting.
 
 ## Check a change locally
 
@@ -29,3 +29,7 @@ Keep the installer independent of machine-specific paths. Use upstream sources f
 ## Check Windows changes
 
 From a Windows checkout, run `py -3 -m py_compile setup.py windows/setup_windows.py bin/latex-jump-to-pdf` and `.\install-windows.cmd -Help`. With the required tools already installed, use `.\install-windows.cmd -ConfigureOnly` from a disposable Windows user profile. Verify build-on-save, Ctrl+Alt+J to SumatraPDF, and double-click to Zed.
+
+## Check macOS changes
+
+Run `bash -n install-macos.sh`, `python3 -m py_compile setup.py macos/setup_macos.py bin/latex-jump-to-pdf`, and `./install-macos.sh --help`. With native tools already installed, run `./install-macos.sh --configure-only` in a disposable macOS account. Open the two-page example in Zed and verify build-on-save, Command+Option+J to Skim, and Shift+Command-click back to the included source in Zed.

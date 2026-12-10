@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 latex-workstation-linux.tar.gz
+latex-workstation-macos.tar.gz
 latex-workstation-windows.zip
 SHA256SUMS
 
