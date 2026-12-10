@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install and configure the Linux LaTeX workstation for the current user."""
+"""Install and configure TeXSwitchback on Linux for the current user."""
 
 import argparse
 import ctypes
@@ -587,7 +587,7 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise RuntimeError("Another LaTeX Workstation installation is running.") from error
+            raise RuntimeError("Another TeXSwitchback installation is running.") from error
         with tempfile.TemporaryDirectory(prefix="setup-", dir=STATE) as staging:
             install(args, arch, Path(staging))
 

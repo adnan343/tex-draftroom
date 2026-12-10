@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure the native Windows LaTeX workstation after installing its desktop apps."""
+"""Configure TeXSwitchback after installing its Windows desktop apps."""
 
 import argparse
 import ctypes
@@ -255,7 +255,7 @@ def main():
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as error:
-            raise RuntimeError("Another LaTeX Workstation installation is running.") from error
+            raise RuntimeError("Another TeXSwitchback installation is running.") from error
 
         with tempfile.TemporaryDirectory(prefix="latex-setup-", dir=staging_parent) as workspace:
             staging = Path(workspace)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install and configure the Zed and Skim LaTeX workflow on macOS."""
+"""Install and configure TeXSwitchback on macOS."""
 
 import argparse
 import hashlib

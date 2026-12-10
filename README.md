@@ -1,4 +1,4 @@
-# LaTeX Workstation
+# TeXSwitchback
 
 Local LaTeX on **Linux, Windows, and macOS** with **Zed** and **full TeX Live 2026**. Save to rebuild the PDF, then use SyncTeX to jump between the source and the rendered document. The installers configure **Okular** on Linux, **SumatraPDF** on Windows, and **Skim** on macOS.
 
@@ -6,36 +6,36 @@ Local LaTeX on **Linux, Windows, and macOS** with **Zed** and **full TeX Live 20
 
 ### Linux
 
-Download `latex-workstation-linux.tar.gz` from the [latest release](https://github.com/adnan343/latex-workstation/releases/latest). In the download directory, extract and run the installer as your regular desktop user.
+Download `texswitchback-linux.tar.gz` from the [latest release](https://github.com/adnan343/texswitchback/releases/latest). In the download directory, extract and run the installer as your regular desktop user.
 
 ```bash
-tar -xzf latex-workstation-linux.tar.gz
-cd latex-workstation
+tar -xzf texswitchback-linux.tar.gz
+cd texswitchback
 ./install.sh
 ```
 
-For an integrity check, run `sha256sum latex-workstation-linux.tar.gz` and compare the result with the matching entry in `SHA256SUMS` from the release.
+For an integrity check, run `sha256sum texswitchback-linux.tar.gz` and compare the result with the matching entry in `SHA256SUMS` from the release.
 
 ### Windows
 
-Download `latex-workstation-windows.zip` from the [latest release](https://github.com/adnan343/latex-workstation/releases/latest). From the download directory, run the following in PowerShell as your regular desktop user.
+Download `texswitchback-windows.zip` from the [latest release](https://github.com/adnan343/texswitchback/releases/latest). From the download directory, run the following in PowerShell as your regular desktop user.
 
 ```powershell
-Expand-Archive -LiteralPath .\latex-workstation-windows.zip -DestinationPath .
-Set-Location .\latex-workstation
+Expand-Archive -LiteralPath .\texswitchback-windows.zip -DestinationPath .
+Set-Location .\texswitchback
 .\install-windows.cmd
 ```
 
-For an integrity check, run `Get-FileHash .\latex-workstation-windows.zip -Algorithm SHA256` before extracting and compare it with the matching entry in `SHA256SUMS` from the release. Close Zed and SumatraPDF before running the installer. If Zed or your terminal was already open during setup, start it again from the Start menu.
+For an integrity check, run `Get-FileHash .\texswitchback-windows.zip -Algorithm SHA256` before extracting and compare it with the matching entry in `SHA256SUMS` from the release. Close Zed and SumatraPDF before running the installer. If Zed or your terminal was already open during setup, start it again from the Start menu.
 
 ### macOS
 
-Download `latex-workstation-macos.tar.gz` from the [latest release](https://github.com/adnan343/latex-workstation/releases/latest). Quit Zed and Skim if they are open. From your download directory, run these commands in Terminal using your normal macOS account.
+Download `texswitchback-macos.tar.gz` from the [latest release](https://github.com/adnan343/texswitchback/releases/latest). Quit Zed and Skim if they are open. From your download directory, run these commands in Terminal using your normal macOS account.
 
 ```bash
-shasum -a 256 latex-workstation-macos.tar.gz
-tar -xzf latex-workstation-macos.tar.gz
-cd latex-workstation
+shasum -a 256 texswitchback-macos.tar.gz
+tar -xzf texswitchback-macos.tar.gz
+cd texswitchback
 ./install-macos.sh
 ```
 
@@ -43,7 +43,7 @@ Compare the hash with the matching entry in `SHA256SUMS` before extracting. The 
 
 ### Install from source
 
-Clone the repository and run `./install.sh` on Linux, `.\install-windows.cmd` in Windows PowerShell, or `./install-macos.sh` on macOS. The installers download upstream tools and need an internet connection. Allow at least 6 GiB of free space on Linux or Windows and 16 GiB for a fresh MacTeX installation on macOS. Linux uses `sudo` for missing system dependencies. Windows uses WinGet to install missing desktop apps and Python for the current user. [Repository](https://github.com/adnan343/latex-workstation)
+Clone the repository and run `./install.sh` on Linux, `.\install-windows.cmd` in Windows PowerShell, or `./install-macos.sh` on macOS. The installers download upstream tools and need an internet connection. Allow at least 6 GiB of free space on Linux or Windows and 16 GiB for a fresh MacTeX installation on macOS. Linux uses `sudo` for missing system dependencies. Windows uses WinGet to install missing desktop apps and Python for the current user. [Repository](https://github.com/adnan343/texswitchback)
 
 ## Compatibility
 
@@ -54,6 +54,8 @@ On Windows the automatic installer targets **Windows 11 x86-64**, with [WinGet](
 The Mac installer targets **macOS 12 (Monterey) or later** on **Apple Silicon and Intel**. Full MacTeX installs TeX Live 2026 system-wide. The installer uses Python 3.11–3.13 for compatibility with MacTeX 2026's bundled `minted`. [Zed macOS requirements](https://zed.dev/docs/macos) · [MacTeX](https://tug.org/mactex/)
 
 Release notes describe the verification performed for each installer.
+
+TeXSwitchback uses `latex-workstation` as its local data directory name so it can reuse settings and launchers from earlier versions.
 
 ## Editing and previewing
 

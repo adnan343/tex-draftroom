@@ -1,8 +1,8 @@
 __pycache__/
 *.py[cod]
-latex-workstation-linux.tar.gz
-latex-workstation-macos.tar.gz
-latex-workstation-windows.zip
+texswitchback-linux.tar.gz
+texswitchback-macos.tar.gz
+texswitchback-windows.zip
 SHA256SUMS
 
 # Build outputs for the example project
