@@ -67,19 +67,23 @@ async function buildPerl(directory, destination) {
       await copyFile(join(source, file), join(destination, 'perl', file));
     }
     await copyFile(archive, join(destination, 'perl', perlName));
+    if (process.platform === 'linux') {
+      await buildLibcrypt(directory, destination, join(prefix, 'bin', 'perl'));
+    }
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
 }
 
-async function buildLibcrypt(directory, destination) {
+async function buildLibcrypt(directory, destination, perl) {
   const archive = await download(directory, libcryptName, libcryptSource, libcryptHash);
   const scratch = await mkdtemp(join(tmpdir(), 'draftroom-libcrypt-'));
   try {
     run('tar', ['-xf', archive, '-C', scratch]);
     const cwd = join(scratch, 'libxcrypt-4.4.38');
     const prefix = join(scratch, 'install');
-    run('./configure', ['--prefix=' + prefix, '--disable-static', '--enable-obsolete-api=glibc'], { cwd });
+    const options = { cwd, env: { ...process.env, PERL: perl } };
+    run('./configure', ['--prefix=' + prefix, '--disable-static', '--disable-werror', '--enable-obsolete-api=glibc'], options);
     run('make', ['-j' + Math.min(availableParallelism(), 4)], { cwd });
     run('make', ['install'], { cwd });
     const compatibility = join(destination, 'linux-compat');
@@ -141,7 +145,6 @@ export async function stageBundledTex() {
     const root = join(scratch, linux ? '.TinyTeX' : 'TinyTeX');
     await access(join(root, 'LICENSE.TL'));
     if (!windows) await buildPerl(downloads, root);
-    if (linux) await buildLibcrypt(downloads, root);
     await configureTex(root);
     await writeFile(join(root, 'DRAFTROOM-TEX.md'), [
       '# LaTeX for TeX Draftroom',
