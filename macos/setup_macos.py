@@ -206,11 +206,11 @@ def configure_zed_workflow(tex_bin, latexmk, texlab, zed, displayline):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configure-only", action="store_true", help="Use the installed native tools.")
-    parser.add_argument("--editor", choices=("zed", "vscode"), help="Select Zed or VS Code.")
+    parser.add_argument("--editor", choices=("zed", "vscode"), default="zed", help="Select Zed or VS Code.")
     args = parser.parse_args()
     if sys.platform != "darwin" or os.geteuid() == 0:
         parser.error("Run install-macos.sh on macOS as your regular desktop user.")
-    editor = common.choose_editor(args.editor)
+    editor = args.editor
     # Select native apps even if Terminal itself was launched with Rosetta.
     arm = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True)
     arch = "aarch64" if arm.stdout.strip() == "1" else "x86_64"

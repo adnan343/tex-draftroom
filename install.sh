@@ -11,7 +11,7 @@ Usage: ./install.sh [--editor zed|vscode] [--skip-system-packages] [--tex-reposi
 Installs full TeX Live 2026 and your choice of editor. Run as your desktop
 user. The installer uses sudo for system dependencies when needed.
 
---editor                Choose Zed or VS Code. The default is Zed.
+--editor                Skip the terminal menu. Unattended runs default to Zed.
 --skip-system-packages  Use software and libraries you have already installed.
 --tex-repository        Override the official TeX Live 2026 repository.
 --configure-only        Configure the existing tools for the selected editor.
@@ -26,6 +26,12 @@ fi
 if [[ "$(uname -s)" != Linux ]]; then
     printf '%s\n' 'This installer is for Linux desktop systems.' >&2
     exit 1
+fi
+
+source "$package_dir/bin/choose-editor.sh"
+editor=$(prompt_for_editor "$@")
+if [[ -n "$editor" ]]; then
+    set -- --editor "$editor" "$@"
 fi
 
 # Desktop distributions normally ship Python. Bootstrap it on minimal installations

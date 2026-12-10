@@ -4,7 +4,16 @@ Write and compile LaTeX locally on **Linux, Windows, and macOS** with **VS Code 
 
 ## Quick start
 
-Quit the editor you want to configure and its PDF viewer if one is open. The installer prompts for **Zed** or **VS Code**. Press Enter for Zed, or pass the editor explicitly to skip the prompt.
+Quit the editor you want to configure and its PDF viewer if one is open. When you run the installer in a terminal, it shows this menu before downloading anything.
+
+```text
+Choose an editor
+  1) VS Code
+  2) Zed
+Enter 1 or 2:
+```
+
+Type **1** or **2** and press Enter. Pass the editor explicitly to skip the menu.
 
 | Platform | Choose VS Code | Choose Zed |
 | --- | --- | --- |

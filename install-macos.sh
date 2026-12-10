@@ -3,7 +3,8 @@ set -euo pipefail
 
 usage() {
     echo "Usage: ./install-macos.sh [--editor zed|vscode] [--configure-only]"
-    echo "Installs full MacTeX and your choice of editor. The default is Zed."
+    echo "Choose an editor in the terminal or pass --editor to skip the menu."
+    echo "Unattended runs default to Zed."
 }
 
 configure_only=false
@@ -37,6 +38,11 @@ if (( ${macos_version%%.*} < 12 )); then
 fi
 
 package_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+source "$package_dir/bin/choose-editor.sh"
+editor=$(prompt_for_editor "$@")
+if [[ -n "$editor" ]]; then
+    set -- --editor "$editor" "$@"
+fi
 framework_python=/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13
 
 find_python() {

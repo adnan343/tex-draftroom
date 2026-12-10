@@ -73,19 +73,6 @@ VSCODE_PACKAGES = {
 }
 
 
-def choose_editor(editor):
-    if editor or not sys.stdin.isatty():
-        return editor or "zed"
-    while True:
-        try:
-            answer = input("Choose an editor [1] Zed (default)  [2] VS Code: ").strip()
-        except EOFError:
-            return "zed"
-        if answer in ("", "1", "2"):
-            return "vscode" if answer == "2" else "zed"
-        print("Enter 1 or 2.", file=sys.stderr)
-
-
 def executable(name):
     candidate = USER_BIN / name
     if candidate.is_file() and os.access(candidate, os.X_OK):
@@ -706,13 +693,12 @@ def main():
     parser.add_argument("--skip-system-packages", action="store_true")
     parser.add_argument("--tex-repository", metavar="URL_OR_DIRECTORY")
     parser.add_argument("--configure-only", action="store_true")
-    parser.add_argument("--editor", choices=("zed", "vscode"), help="Select Zed or VS Code.")
+    parser.add_argument("--editor", choices=("zed", "vscode"), default="zed", help="Select Zed or VS Code.")
     args = parser.parse_args()
     if args.configure_only and args.tex_repository:
         parser.error("--tex-repository applies only to a full installation.")
     if os.name != "posix" or platform.system() != "Linux" or os.geteuid() == 0:
         raise RuntimeError("Run the installer as a regular Linux desktop user.")
-    args.editor = choose_editor(args.editor)
     arch = platform.machine()
     if not args.configure_only:
         try:

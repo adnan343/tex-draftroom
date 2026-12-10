@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 
 if ($Help) {
     Write-Output 'Usage: install-windows.cmd [-Editor zed|vscode] [-ConfigureOnly] [-TexDirectory PATH] [-TexRepository URL_OR_PATH]'
-    Write-Output 'Installs full TeX Live 2026 and your choice of editor. The default is Zed.'
+    Write-Output 'Choose an editor in the terminal or pass -Editor to skip the menu. Unattended runs default to Zed.'
     exit 0
 }
 
@@ -69,10 +69,17 @@ try {
     if (-not $Editor) {
         $Editor = 'zed'
         if ($Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected) {
+            Write-Host "Choose an editor`n  1) VS Code`n  2) Zed"
             do {
-                $choice = Read-Host 'Choose an editor [1] Zed (default)  [2] VS Code'
-                if ($choice -eq '2') { $Editor = 'vscode' }
-            } while ($choice -notin @('', '1', '2'))
+                Write-Host 'Enter 1 or 2: ' -NoNewline
+                $choice = [Console]::ReadLine()
+                if ($null -eq $choice) { throw 'Installation cancelled.' }
+                $choice = $choice.Trim()
+                if ($choice -notin @('1', '2')) {
+                    Write-Host 'Please enter 1 for VS Code or 2 for Zed.'
+                }
+            } while ($choice -notin @('1', '2'))
+            if ($choice -eq '1') { $Editor = 'vscode' }
         }
     }
     if ($Editor -eq 'vscode') {
