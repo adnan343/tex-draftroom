@@ -27,6 +27,8 @@ Get-FileHash .\tex-draftroom-ide-0.2.0-windows-x64.zip -Algorithm SHA256
 
 Choose the Apple Silicon (`arm64`) archive for an Apple M-series chip, or the Intel (`x64`) archive for an Intel processor. Unzip it and open **TeX Draftroom.app**. You can move the app to **Applications**.
 
+On Apple Silicon, the bundled Biber bibliography processor requires macOS 14.2 or later.
+
 The bundled app uses an ad-hoc signature. If macOS asks you to approve it, first verify the archive hash, then follow Apple’s per-app instructions. [Apple’s app-opening guide](https://support.apple.com/en-us/102445)
 
 ```sh

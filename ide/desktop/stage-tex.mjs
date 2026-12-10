@@ -9,8 +9,8 @@ import { texPlatform } from './workspace.mjs';
 const tinytexArchives = {
   linux: ['2026.12.04', 'linux-x86_64', 'tar.xz', '4623bb08cc7f7e591005d057f926d88b037bc8693222eb577140122a5a6058ea'],
   win32: ['2026.12.04', 'windows', 'exe', '4637f6112755e605ff26c2144e64b3e2642148d9d294838e493ab812c047811b'],
-  // The December Apple Silicon Biber binary requires macOS 27. Keep its predecessor with the matching BibLaTeX.
-  darwin: ['2026.11', 'darwin', 'tar.xz', 'a54a3a16aca1717580b1cc0e4965791487c0650a450d1502dda457dd68e41962']
+  // This snapshot pairs Biber 2.21 with BibLaTeX 3.21. Its arm64 Biber supports macOS 14.2.
+  darwin: ['2026.08', 'darwin', 'tar.xz', 'e13dda7bb0bb509c99b514dd975980b5006579e70e34c2ddd9b9b5688a728053']
 };
 const perlVersion = '5.42.2';
 const perlName = 'perl-' + perlVersion + '.tar.xz';
@@ -113,7 +113,11 @@ async function configureTex(root) {
   if (windows) {
     run(join(perlBin, 'perl.exe'), [join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl'), ...install], { env });
   } else {
-    run(join(bin, 'tlmgr'), install, { env });
+    const tlmgr = join(bin, 'tlmgr');
+    if (process.platform === 'darwin') {
+      run(tlmgr, ['--repository', repository, 'update', '--self'], { env });
+    }
+    run(tlmgr, install, { env });
   }
   for (const program of ['latexmk', 'pdflatex', 'xelatex', 'lualatex', 'bibtex', 'biber', 'synctex']) {
     await access(join(bin, program + (windows ? '.exe' : '')));
@@ -161,6 +165,7 @@ export async function stageBundledTex() {
       '',
       'Added TeX Live packages: ' + extraPackages.join(', ') + '.',
       'Package repository: ' + repository,
+      ...(process.platform === 'darwin' ? ['The TeX Live package manager was updated before adding packages.'] : []),
       windows ? 'The Windows Perl runtime is supplied by TeX Live.' :
         'The Perl ' + perlVersion + ' source archive and its license notices are in the perl directory.',
       ...(linux ? ['The libxcrypt source archive and license notices are in the linux-compat directory.'] : []),

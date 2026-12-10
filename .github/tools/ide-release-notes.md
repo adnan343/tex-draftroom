@@ -9,8 +9,10 @@ TeX Draftroom now includes an offline LaTeX toolchain. Extract the archive and o
 
 The bundle supports common article, Beamer, and IEEE projects. If the IDE finds a system TeX installation, it uses that installation, which can supply packages and external tools beyond the bundle.
 
+On Apple Silicon, the bundled Biber bibliography processor requires macOS 14.2 or later.
+
 The Windows app is unsigned. The macOS bundles are ad-hoc signed. Compare your archive with its entry in `SHA256SUMS`. [Launch instructions](https://github.com/adnan343/tex-draftroom/blob/main/ide/README.md#download-and-launch)
 
-The bundled distribution is based on TeX Live and TinyTeX. Its package notices, source information, and Linux and macOS Perl source archives are included with the toolchain. [TinyTeX for Linux and Windows](https://github.com/rstudio/tinytex-releases/releases/tag/v2026.12.04) · [TinyTeX for macOS](https://github.com/rstudio/tinytex-releases/releases/tag/v2026.11) · [TeX Live sources](https://github.com/TeX-Live/texlive-source)
+The bundled distribution is based on TeX Live and TinyTeX. Its package notices, source information, and Linux and macOS Perl source archives are included with the toolchain. [TinyTeX for Linux and Windows](https://github.com/rstudio/tinytex-releases/releases/tag/v2026.12.04) · [TinyTeX for macOS](https://github.com/rstudio/tinytex-releases/releases/tag/v2026.08) · [TeX Live sources](https://github.com/TeX-Live/texlive-source)
 
 All four packages were tested using their bundled LaTeX toolchain on native runners without a system TeX installation.
