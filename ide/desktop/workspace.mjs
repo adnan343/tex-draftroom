@@ -14,6 +14,13 @@ const ignoredFolder = new Set(['node_modules', '__MACOSX']);
 const engines = new Map([['pdf', '-pdf'], ['xe', '-xelatex'], ['lua', '-lualatex'], ['project', null]]);
 const latexmkConfig = /^\.?latexmkrc$/i;
 
+export const texPlatform = {
+  'linux-x64': 'x86_64-linux',
+  'win32-x64': 'windows',
+  'darwin-x64': 'universal-darwin',
+  'darwin-arm64': 'universal-darwin'
+}[process.platform + '-' + process.arch];
+
 function isWithin(root, target) {
   const remainder = relative(root, target);
   return remainder !== '..' && !remainder.startsWith('..' + sep) && !isAbsolute(remainder);
@@ -59,10 +66,37 @@ async function findTool(name, env) {
   return null;
 }
 
-export async function toolchain() {
+export async function toolchain({ bundle, cache } = {}) {
   const env = toolEnvironment();
   const [latexmk, synctex] = await Promise.all([findTool('latexmk', env), findTool('synctex', env)]);
-  return { latexmk, synctex, env };
+  if (latexmk || !bundle || !texPlatform) {
+    return { latexmk, synctex, env, source: latexmk ? 'system' : null };
+  }
+
+  const bin = join(bundle, 'bin', texPlatform);
+  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH';
+  const bundleOnly = { [pathKey]: bin };
+  const [bundledLatexmk, bundledSynctex] = await Promise.all([
+    findTool('latexmk', bundleOnly),
+    findTool('synctex', bundleOnly)
+  ]);
+  if (!bundledLatexmk) return { latexmk, synctex, env, source: null };
+
+  const perl = process.platform === 'win32' ? join(bundle, 'tlpkg', 'tlperl', 'bin') : join(bundle, 'perl', 'bin');
+  const variables = join(cache, 'var');
+  await mkdir(variables, { recursive: true });
+  const bundledEnv = {
+    ...process.env,
+    [pathKey]: [bin, perl, process.env[pathKey]].filter(Boolean).join(delimiter),
+    TEXMFHOME: join(cache, 'home'),
+    TEXMFCONFIG: join(cache, 'config'),
+    TEXMFVAR: variables,
+    TEXMFCACHE: variables
+  };
+  if (process.platform === 'linux') {
+    bundledEnv.LD_LIBRARY_PATH = [join(bundle, 'linux-compat'), bundledEnv.LD_LIBRARY_PATH].filter(Boolean).join(delimiter);
+  }
+  return { latexmk: bundledLatexmk, synctex: bundledSynctex, env: bundledEnv, source: 'bundled' };
 }
 
 async function listFiles(root, folder = root) {
@@ -111,10 +145,10 @@ function fields(output) {
 }
 
 export class Workspace {
-  static async open(folder) {
+  static async open(folder, texOptions) {
     const root = await realpath(folder);
     const scratch = await mkdtemp(join(tmpdir(), 'tex-draftroom-'));
-    const work = new Workspace(root, scratch);
+    const work = new Workspace(root, scratch, texOptions);
     try {
       const files = await listFiles(root);
       work.main = await mainFile(root, files);
@@ -125,12 +159,13 @@ export class Workspace {
     }
   }
 
-  constructor(root, scratch) {
+  constructor(root, scratch, texOptions) {
     this.root = root;
     this.scratch = scratch;
     this.main = null;
     this.snapshot = null;
     this.building = false;
+    this.texOptions = texOptions;
   }
 
   async describe() {
@@ -198,7 +233,7 @@ export class Workspace {
       const root = await this.resolveFile(rootFile);
       if (!/\.(tex|ltx)$/i.test(root)) throw new Error('Choose a LaTeX root file.');
       const cwd = dirname(root);
-      const tools = await toolchain();
+      const tools = await toolchain(this.texOptions);
       if (!tools.latexmk) {
         throw new Error('latexmk is missing. Install TeX Live or MacTeX and restart TeX Draftroom.');
       }
@@ -278,7 +313,7 @@ export class Workspace {
   async synctex(command, direction, query) {
     const snapshot = this.snapshot;
     if (!snapshot?.sync) throw new Error('Build the project with SyncTeX before jumping.');
-    const tools = await toolchain();
+    const tools = await toolchain(this.texOptions);
     if (!tools.synctex) throw new Error('The synctex command is missing from your TeX installation.');
     const args = command === 'view' ? [command, direction, query, '-o', snapshot.pdf] : [command, direction, query];
     try {

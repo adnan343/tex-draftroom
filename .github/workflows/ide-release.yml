@@ -1,18 +1,35 @@
-name: Build and publish TeX Draftroom IDE v0.1.2
+name: Build and publish TeX Draftroom IDE
 on:
   push:
-    branches: [release/ide-v0.1.2-build]
+    branches: ['release/ide-v*-build']
 permissions:
   contents: read
 jobs:
+  release:
+    name: Check the release version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          version=$(node -p "require('./ide/package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "release/ide-v$version-build"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
   package:
     name: Package ${{ matrix.label }}
-    timeout-minutes: 22
+    needs: release
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { label: Linux x64, runner: ubuntu-24.04, platform: linux, arch: x64, variant: linux-x64 }
+          - { label: Linux x64, runner: ubuntu-22.04, platform: linux, arch: x64, variant: linux-x64 }
           - { label: Windows x64, runner: windows-2025, platform: win32, arch: x64, variant: windows-x64 }
           - { label: macOS Apple Silicon, runner: macos-15, platform: darwin, arch: arm64, variant: macos-arm64 }
           - { label: macOS Intel, runner: macos-15-intel, platform: darwin, arch: x64, variant: macos-x64 }
@@ -30,16 +47,10 @@ jobs:
         with:
           node-version: '24'
           architecture: ${{ matrix.arch }}
-      - name: Verify release source and install dependencies
+      - name: Install dependencies
         run: |
-          git diff --exit-code '13329c427fc8316e4af855b7fc208a41dbbacf37' -- ../ide ../LICENSE
           npm install --global pnpm@11.25.0
           pnpm install --frozen-lockfile
-      - name: Install LaTeX for the integration test
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-extra texlive-fonts-extra
       - name: Test and build
         run: |
           node test/workspace.test.mjs
@@ -48,24 +59,25 @@ jobs:
         run: node ../.github/tools/package-ide.mjs '${{ matrix.platform }}' '${{ matrix.arch }}' '${{ matrix.variant }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: tex-draftroom-ide-0.1.2-${{ matrix.variant }}
-          path: ide/release/tex-draftroom-ide-0.1.2-${{ matrix.variant }}.*
+          name: tex-draftroom-ide-${{ needs.release.outputs.version }}-${{ matrix.variant }}
+          path: ide/release/tex-draftroom-ide-${{ needs.release.outputs.version }}-${{ matrix.variant }}.*
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   publish:
     name: Verify and publish the release
-    needs: package
+    needs: [release, package]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       actions: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ide-v0.1.2
-      SOURCE_COMMIT: '13329c427fc8316e4af855b7fc208a41dbbacf37'
+      RELEASE_TAG: ide-v${{ needs.release.outputs.version }}
+      RELEASE_VERSION: ${{ needs.release.outputs.version }}
+      SOURCE_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -73,23 +85,24 @@ jobs:
       - name: Collect verified platform archives
         working-directory: ${{ runner.temp }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'tex-draftroom-ide-0.1.2-*' --dir platform-builds
+          stem="tex-draftroom-ide-$RELEASE_VERSION"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "$stem-*" --dir platform-builds
           mkdir archives
           cd archives
-          for file in tex-draftroom-ide-0.1.2-linux-x64.tar.gz tex-draftroom-ide-0.1.2-windows-x64.zip tex-draftroom-ide-0.1.2-macos-arm64.zip tex-draftroom-ide-0.1.2-macos-x64.zip; do
-            mv ../platform-builds/*/"$file" .
+          for suffix in linux-x64.tar.gz windows-x64.zip macos-arm64.zip macos-x64.zip; do
+            mv ../platform-builds/*/"$stem-$suffix" .
           done
-          sha256sum tex-draftroom-ide-0.1.2-* > SHA256SUMS
+          sha256sum "$stem"-* > SHA256SUMS
           cat SHA256SUMS
       - name: Upload assets and verify GitHub digests
         working-directory: ${{ runner.temp }}/archives
         run: |
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_COMMIT" --draft --latest=false --title 'TeX Draftroom IDE v0.1.2' --notes-file "$GITHUB_WORKSPACE/.github/tools/ide-release-notes.md"
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_COMMIT" --draft --latest=false --title "TeX Draftroom IDE v$RELEASE_VERSION" --notes-file "$GITHUB_WORKSPACE/.github/tools/ide-release-notes.md"
           fi
           test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
           test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)" = "$SOURCE_COMMIT"
-          for file in tex-draftroom-ide-0.1.2-* SHA256SUMS; do
+          for file in "tex-draftroom-ide-$RELEASE_VERSION"-* SHA256SUMS; do
             read -r hash _ < <(sha256sum "$file")
             current=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name == \"$file\") | .digest")
             if [[ -z "$current" ]]; then

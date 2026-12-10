@@ -1,14 +1,16 @@
-TeX Draftroom now selects a standalone LaTeX document when you open a project. It skips code examples in included files and prefers a root document at the top of the project folder. If the selected document has a local `.latexmkrc`, the IDE uses that configuration by default.
+TeX Draftroom now includes an offline LaTeX toolchain. Extract the archive and open the app to compile the **Field Notes** example on first launch. The bundled toolchain includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX.
 
-This fixes the Beamer presentation build that selected `demo_documentation.tex` instead of `lecture.tex` or `talk.tex`. You can still switch decks in **Build settings**.
-
-| Platform | Download |
+| Platform | Archive |
 | --- | --- |
-| Linux x64 | `tex-draftroom-ide-0.1.2-linux-x64.tar.gz` |
-| Windows 11 x64 | `tex-draftroom-ide-0.1.2-windows-x64.zip` |
-| macOS 13 or later, Apple Silicon | `tex-draftroom-ide-0.1.2-macos-arm64.zip` |
-| macOS 13 or later, Intel | `tex-draftroom-ide-0.1.2-macos-x64.zip` |
+| Linux x64 | `tex-draftroom-ide-0.2.0-linux-x64.tar.gz` |
+| Windows 11 x64 | `tex-draftroom-ide-0.2.0-windows-x64.zip` |
+| macOS 13 or later, Apple Silicon | `tex-draftroom-ide-0.2.0-macos-arm64.zip` |
+| macOS 13 or later, Intel | `tex-draftroom-ide-0.2.0-macos-x64.zip` |
 
-Extract the archive for your platform. The IDE uses your local LaTeX installation with `latexmk` and `synctex`. Windows builds are unsigned. macOS app bundles are ad-hoc signed. Compare the archive with its entry in `SHA256SUMS`. [Launch instructions](https://github.com/adnan343/tex-draftroom/blob/main/ide/README.md#download-and-launch)
+The bundle supports common article, Beamer, and IEEE projects. If the IDE finds a system TeX installation, it uses that installation, which can supply packages and external tools beyond the bundle.
 
-All four archives were built on their target platforms. Root detection was tested on each runner, the LaTeX and SyncTeX integration test ran on Linux, and both macOS bundles passed signature verification.
+The Windows app is unsigned. The macOS bundles are ad-hoc signed. Compare your archive with its entry in `SHA256SUMS`. [Launch instructions](https://github.com/adnan343/tex-draftroom/blob/main/ide/README.md#download-and-launch)
+
+The bundled distribution is based on TeX Live and TinyTeX. Its package notices, source information, and Linux and macOS Perl source archives are included with the toolchain. [TinyTeX v2026.12.04](https://github.com/rstudio/tinytex-releases/releases/tag/v2026.12.04) · [TeX Live sources](https://github.com/TeX-Live/texlive-source)
+
+All four packages were tested using their bundled LaTeX toolchain on native runners without a system TeX installation.

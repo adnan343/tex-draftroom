@@ -1,16 +1,16 @@
 # TeX Draftroom desktop IDE
 
-Open a LaTeX project folder, edit its source, and compile a PDF with the TeX installation on your computer. The app launches with **Field Notes**, an editable example with a bibliography and an included second page.
+Open a LaTeX project folder, edit its source, and compile a PDF offline with the LaTeX toolchain included in the download. The app launches with **Field Notes**, an editable example with a bibliography and an included second page.
 
 ## Download and launch
 
-Download the archive for your operating system and CPU. Install TeX Live with `latexmk` and `synctex` for compiling and navigating projects. [IDE v0.1.2 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.1.2)
+Download the archive for your operating system and CPU. The archive includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. TeX Draftroom uses an existing LaTeX installation when it finds one. [IDE v0.2.0 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.2.0)
 
 ### Linux x64
 
 ```sh
-sha256sum tex-draftroom-ide-0.1.2-linux-x64.tar.gz
-tar -xzf tex-draftroom-ide-0.1.2-linux-x64.tar.gz
+sha256sum tex-draftroom-ide-0.2.0-linux-x64.tar.gz
+tar -xzf tex-draftroom-ide-0.2.0-linux-x64.tar.gz
 cd "TeX Draftroom-linux-x64"
 ./tex-draftroom
 ```
@@ -20,20 +20,22 @@ cd "TeX Draftroom-linux-x64"
 Extract the entire ZIP using **Extract All**, open **TeX Draftroom-win32-x64**, and launch `tex-draftroom.exe`. Keep the executable alongside its DLLs and `resources` folder. The build is unsigned.
 
 ```powershell
-Get-FileHash .\tex-draftroom-ide-0.1.2-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\tex-draftroom-ide-0.2.0-windows-x64.zip -Algorithm SHA256
 ```
 
 ### macOS 13 or later
 
-Choose the Apple Silicon (`arm64`) archive for an Apple M-series chip, or the Intel (`x64`) archive for an Intel processor. Unzip it and open **TeX Draftroom.app**. You can move the app to **Applications**. Use MacTeX for TeX Live.
+Choose the Apple Silicon (`arm64`) archive for an Apple M-series chip, or the Intel (`x64`) archive for an Intel processor. Unzip it and open **TeX Draftroom.app**. You can move the app to **Applications**.
 
 The bundled app uses an ad-hoc signature. If macOS asks you to approve it, first verify the archive hash, then follow Apple’s per-app instructions. [Apple’s app-opening guide](https://support.apple.com/en-us/102445)
 
 ```sh
-shasum -a 256 tex-draftroom-ide-0.1.2-macos-arm64.zip
+shasum -a 256 tex-draftroom-ide-0.2.0-macos-arm64.zip
 ```
 
 Use the `macos-x64.zip` filename on Intel. On each platform, compare the reported hash with the corresponding line in the release’s `SHA256SUMS` file.
+
+The bundle is based on TinyTeX and covers the included example and common article, Beamer, and IEEE projects. Projects that require packages or external programs beyond the bundle can use a system TeX distribution. [TinyTeX package and source information](https://github.com/rstudio/tinytex-releases)
 
 ## Run from source
 
@@ -74,6 +76,6 @@ pnpm test
 pnpm package
 ```
 
-The portable app is written to `ide/release/` for the host OS and CPU. Run `tex-draftroom` on Linux, open the app bundle on macOS, or launch `tex-draftroom.exe` on Windows. Keep the executable with the rest of the bundle. TeX Live remains a separate dependency. This command builds a bundle without a developer signing certificate.
+The portable app is written to `ide/release/` for the host OS and CPU. Run `tex-draftroom` on Linux, open the app bundle on macOS, or launch `tex-draftroom.exe` on Windows. Keep the executable with the rest of the bundle. Packaging downloads the pinned TinyTeX runtime, installs additional TeX packages, and builds a portable Perl runtime on Linux and macOS. Package on the target OS and CPU. Windows packages are unsigned and macOS packages are ad-hoc signed.
 
-The integration test uses a real TeX installation to compile a project with spaces in its path, follow SyncTeX in both directions, and verify that build errors leave the last successful PDF available.
+The workspace integration test uses an installed TeX distribution to check building, SyncTeX, and diagnostic recovery. Release builds also test the packaged toolchain with no system TeX on the search path.

@@ -551,7 +551,9 @@ async function start() {
   const tools = await api.tools();
   canBuild = tools.latexmk;
   ui.tools.dataset.state = tools.latexmk ? 'ok' : 'error';
-  ui.tools.lastElementChild.textContent = tools.latexmk ? 'TeX toolchain ready' : 'TeX Live required';
+  ui.tools.lastElementChild.textContent = tools.latexmk
+    ? (tools.source === 'bundled' ? 'Bundled LaTeX ready' : 'TeX toolchain ready')
+    : 'TeX Live required';
   await changeProject(() => api.example());
 }
 start().catch(report);

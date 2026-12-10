@@ -23,6 +23,13 @@ let workspace;
 let switching = false;
 const themes = new Set(['system', 'light', 'dark']);
 
+function texOptions() {
+  return {
+    bundle: app.isPackaged ? join(process.resourcesPath, 'texlive') : undefined,
+    cache: join(app.getPath('userData'), 'texlive', app.getVersion())
+  };
+}
+
 function themeFile() {
   return join(app.getPath('userData'), 'appearance');
 }
@@ -60,7 +67,7 @@ async function activate(folder, buildOnOpen = false) {
   switching = true;
   let next;
   try {
-    next = await Workspace.open(folder);
+    next = await Workspace.open(folder, texOptions());
     const details = await next.describe();
     if (workspace) await workspace.close();
     workspace = next;
@@ -140,8 +147,8 @@ function registerActions() {
   register('appearance', () => nativeTheme.themeSource, false);
   register('set-appearance', setTheme, false);
   register('tools', async () => {
-    const tools = await toolchain();
-    return { latexmk: Boolean(tools.latexmk), synctex: Boolean(tools.synctex) };
+    const tools = await toolchain(texOptions());
+    return { latexmk: Boolean(tools.latexmk), synctex: Boolean(tools.synctex), source: tools.source };
   }, false);
   register('read', file => workspace.read(file));
   register('save', (file, text, expected) => workspace.save(file, text, expected));

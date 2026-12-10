@@ -4,31 +4,16 @@ import { readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, normalize, resolve } from 'node:path';
+import { packageIde } from '../../ide/desktop/package.mjs';
 
 const [platform, arch, variant] = process.argv.slice(2);
 assert.equal(process.platform, platform);
 assert.equal(process.arch, arch);
 const require = createRequire(resolve('package.json'));
-const { packager } = require('@electron/packager');
 const { extractFile, listPackage } = createRequire(require.resolve('@electron/packager'))('@electron/asar');
 const { version, devDependencies } = require('./package.json');
-assert.equal(version, '0.1.2');
 
-const options = {
-  dir: '.', out: 'release', platform, arch, executableName: 'tex-draftroom',
-  extraResource: [resolve('../LICENSE')], asar: true,
-  ignore: [
-    /^\/(node_modules|release|test|src|\.taste-skill)(\/|$)/,
-    /^\/pnpm-(lock\.yaml|workspace\.yaml)$/,
-    /^\/(index\.html|vite\.config\.js|desktop\/package\.mjs)$/
-  ]
-};
-if (platform === 'darwin') {
-  options.osxSign = {
-    identity: '-', identityValidation: false, preAutoEntitlements: false, continueOnError: false
-  };
-}
-const [bundle] = await packager(options);
+const [bundle] = await packageIde(platform, arch);
 const location = resolve(bundle);
 let resources = join(location, 'resources');
 let executable = join(location, platform === 'win32' ? 'tex-draftroom.exe' : 'tex-draftroom');
@@ -61,6 +46,7 @@ for (const entry of renderer.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)) {
   assert.deepEqual(readPackaged('dist/' + entry[1]), readFileSync('dist/' + entry[1]));
 }
 assert(listPackage(asar).some(file => /dist[\\/]assets[\\/]pdf\.worker-.*\.mjs$/.test(file)));
+execFileSync(process.execPath, ['test/verify-bundled-tex.mjs', join(resources, 'texlive')], { stdio: 'inherit' });
 
 const stem = 'tex-draftroom-ide-' + version + '-' + variant;
 const archive = resolve('release', stem + (platform === 'linux' ? '.tar.gz' : '.zip'));
@@ -71,6 +57,8 @@ if (platform === 'darwin') {
   const tar = platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
   const mode = platform === 'linux' ? '-czf' : '-acf';
   execFileSync(tar, [mode, basename(archive), basename(location)], { cwd: dirname(location), stdio: 'inherit' });
-  assert(execFileSync(tar, ['-tf', archive], { encoding: 'utf8' }).includes('/resources/app.asar'));
+  const contents = execFileSync(tar, ['-tf', archive], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  assert(contents.includes('/resources/app.asar'));
+  assert(contents.includes('/resources/texlive/DRAFTROOM-TEX.md'));
 }
 console.log('Verified ' + basename(archive) + ' with Electron ' + runtime.trim());
