@@ -2,9 +2,11 @@
 
 Open a LaTeX project folder, edit its source, and compile a PDF with the TeX installation on your computer. The app launches with **Field Notes**, an editable example with a bibliography and an included second page.
 
-## Download for Linux x64
+## Download and launch
 
-Download the portable archive and compare its hash with `SHA256SUMS` from the release. Install TeX Live with `latexmk` and `synctex` if needed. [Linux x64 archive](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.1.1/tex-draftroom-ide-0.1.1-linux-x64.tar.gz) · [Release and checksum](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.1.1)
+Download the archive for your operating system and CPU. Install TeX Live with `latexmk` and `synctex` for compiling and navigating projects. [IDE v0.1.1 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.1.1)
+
+### Linux x64
 
 ```sh
 sha256sum tex-draftroom-ide-0.1.1-linux-x64.tar.gz
@@ -12,6 +14,26 @@ tar -xzf tex-draftroom-ide-0.1.1-linux-x64.tar.gz
 cd "TeX Draftroom-linux-x64"
 ./tex-draftroom
 ```
+
+### Windows 11 x64
+
+Extract the entire ZIP using **Extract All**, open **TeX Draftroom-win32-x64**, and launch `tex-draftroom.exe`. Keep the executable alongside its DLLs and `resources` folder. The build is unsigned.
+
+```powershell
+Get-FileHash .\tex-draftroom-ide-0.1.1-windows-x64.zip -Algorithm SHA256
+```
+
+### macOS 13 or later
+
+Choose the Apple Silicon (`arm64`) archive for an Apple M-series chip, or the Intel (`x64`) archive for an Intel processor. Unzip it and open **TeX Draftroom.app**. You can move the app to **Applications**. Use MacTeX for TeX Live.
+
+The bundled app uses an ad-hoc signature. If macOS asks you to approve it, first verify the archive hash, then follow Apple’s per-app instructions. [Apple’s app-opening guide](https://support.apple.com/en-us/102445)
+
+```sh
+shasum -a 256 tex-draftroom-ide-0.1.1-macos-arm64.zip
+```
+
+Use the `macos-x64.zip` filename on Intel. On each platform, compare the reported hash with the corresponding line in the release’s `SHA256SUMS` file.
 
 ## Run from source
 
@@ -52,6 +74,6 @@ pnpm test
 pnpm package
 ```
 
-The portable app is written to `ide/release/` for the host OS and CPU. Run `tex-draftroom` on Linux, open the app bundle on macOS, or launch `tex-draftroom.exe` on Windows. Keep the executable with the rest of the bundle. TeX Live remains a separate dependency. Packages produced by this command are unsigned.
+The portable app is written to `ide/release/` for the host OS and CPU. Run `tex-draftroom` on Linux, open the app bundle on macOS, or launch `tex-draftroom.exe` on Windows. Keep the executable with the rest of the bundle. TeX Live remains a separate dependency. This command builds a bundle without a developer signing certificate.
 
 The integration test uses a real TeX installation to compile a project with spaces in its path, follow SyncTeX in both directions, and verify that build errors leave the last successful PDF available.

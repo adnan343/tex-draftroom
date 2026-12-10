@@ -4,7 +4,16 @@ TeX Draftroom is a standalone desktop LaTeX IDE with a project browser, a source
 
 ## Desktop IDE
 
-**IDE v0.1.1** is available as a portable build for **Linux x64**. Extract the archive and run `tex-draftroom` from the extracted folder. The app uses your local TeX Live installation with `latexmk` and `synctex`. The editable **Field Notes** example opens on first launch. [Download Linux x64](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.1.1/tex-draftroom-ide-0.1.1-linux-x64.tar.gz) · [Release notes and checksum](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.1.1)
+**IDE v0.1.1** is available as a portable desktop app.
+
+| Platform | Download |
+| --- | --- |
+| Linux x64 | [Linux archive](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.1.1/tex-draftroom-ide-0.1.1-linux-x64.tar.gz) |
+| Windows 11 x64 | [Windows ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.1.1/tex-draftroom-ide-0.1.1-windows-x64.zip) |
+| macOS 13 or later, Apple Silicon | [Apple Silicon ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.1.1/tex-draftroom-ide-0.1.1-macos-arm64.zip) |
+| macOS 13 or later, Intel | [Intel ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.1.1/tex-draftroom-ide-0.1.1-macos-x64.zip) |
+
+Extract the archive and launch the app. It uses your local TeX Live installation with `latexmk` and `synctex`. The editable **Field Notes** example opens on first launch. [Launch instructions](ide/README.md#download-and-launch) · [Release notes and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.1.1)
 
 The IDE opens regular LaTeX project folders, including extracted Overleaf exports. It supports build-on-save, selectable compilers, clickable build errors, PDF export, and two-way SyncTeX.
 
