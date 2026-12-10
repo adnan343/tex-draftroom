@@ -1,8 +1,18 @@
 # TeX Draftroom
 
-Write and compile LaTeX locally on **Linux, Windows, and macOS** with **Zed** and **full TeX Live 2026**. Save to rebuild the PDF, then use SyncTeX to jump between the source and the rendered document. The installers configure **Okular** on Linux, **SumatraPDF** on Windows, and **Skim** on macOS.
+Write and compile LaTeX locally on **Linux, Windows, and macOS** with **VS Code or Zed** and **full TeX Live 2026**. Both editors build on save and support jumps between the source and the rendered PDF. VS Code uses **LaTeX Workshop** and its built-in PDF tab. Zed uses **Okular** on Linux, **SumatraPDF** on Windows, and **Skim** on macOS.
 
 ## Quick start
+
+Quit the editor you want to configure and its PDF viewer if one is open. The installer prompts for **Zed** or **VS Code**. Press Enter for Zed, or pass the editor explicitly to skip the prompt.
+
+| Platform | Choose VS Code | Choose Zed |
+| --- | --- | --- |
+| Linux | `./install.sh --editor vscode` | `./install.sh --editor zed` |
+| Windows | `.\install-windows.cmd -Editor vscode` | `.\install-windows.cmd -Editor zed` |
+| macOS | `./install-macos.sh --editor vscode` | `./install-macos.sh --editor zed` |
+
+Unattended installs default to Zed. To configure both editors, rerun setup with the other choice. Each editor gets its own settings and both can use the same TeX installation.
 
 ### Linux
 
@@ -26,11 +36,11 @@ Set-Location .\tex-draftroom
 .\install-windows.cmd
 ```
 
-For an integrity check, run `Get-FileHash .\tex-draftroom-windows.zip -Algorithm SHA256` before extracting and compare it with the matching entry in `SHA256SUMS` from the release. Close Zed and SumatraPDF before running the installer. If Zed or your terminal was already open during setup, start it again from the Start menu.
+For an integrity check, run `Get-FileHash .\tex-draftroom-windows.zip -Algorithm SHA256` before extracting and compare it with the matching entry in `SHA256SUMS` from the release. Use a new terminal after setup to pick up the updated user Path.
 
 ### macOS
 
-Download `tex-draftroom-macos.tar.gz` from the [latest release](https://github.com/adnan343/tex-draftroom/releases/latest). Quit Zed and Skim if they are open. From your download directory, run these commands in Terminal using your normal macOS account.
+Download `tex-draftroom-macos.tar.gz` from the [latest release](https://github.com/adnan343/tex-draftroom/releases/latest). From your download directory, run these commands in Terminal using your normal macOS account.
 
 ```bash
 shasum -a 256 tex-draftroom-macos.tar.gz
@@ -47,11 +57,11 @@ Clone the repository and run `./install.sh` on Linux, `.\install-windows.cmd` in
 
 ## Compatibility
 
-The automatic installer targets desktop Linux on **x86-64 or ARM64** with glibc 2.35 or newer and graphics support for the official Zed build. It provides package-manager commands for APT (Debian and Ubuntu), DNF (Fedora), pacman (Arch), and Zypper (openSUSE). On other distributions and immutable desktops, install the native prerequisites and use `--skip-system-packages` or `--configure-only` as appropriate. [Zed Linux requirements](https://zed.dev/docs/linux)
+The automatic installer targets desktop Linux on **x86-64 or ARM64** with glibc 2.35 or newer. It provides package-manager commands for APT (Debian and Ubuntu), DNF (Fedora), pacman (Arch), and Zypper (openSUSE). On other distributions and immutable desktops, install the native prerequisites and use `--skip-system-packages` or `--configure-only` as appropriate. [VS Code requirements](https://code.visualstudio.com/docs/supporting/requirements) · [Zed Linux requirements](https://zed.dev/docs/linux)
 
-On Windows the automatic installer targets **Windows 11 x86-64**, with [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/) and a DirectX 11-compatible GPU for Zed. It uses Windows PowerShell to bootstrap Python 3.11 or newer, Zed, and SumatraPDF when missing. TeX Live defaults to `%LOCALAPPDATA%\texlive\2026`. Choose a writable ASCII-only path with `-TexDirectory` if the default path contains non-ASCII characters.
+On Windows the automatic installer targets **Windows 11 x86-64** with WinGet. It installs Python 3.11 or newer and the selected editor when missing. Zed also needs a DirectX 11-compatible GPU and SumatraPDF. TeX Live defaults to `%LOCALAPPDATA%\texlive\2026`. Choose a writable ASCII-only path with `-TexDirectory` if the default path contains non-ASCII characters. [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/)
 
-The Mac installer targets **macOS 12 (Monterey) or later** on **Apple Silicon and Intel**. Full MacTeX installs TeX Live 2026 system-wide. The installer uses Python 3.11–3.13 for compatibility with MacTeX 2026's bundled `minted`. [Zed macOS requirements](https://zed.dev/docs/macos) · [MacTeX](https://tug.org/mactex/)
+The Mac installer targets **Apple Silicon and Intel**. Zed requires **macOS 12 (Monterey) or later**. A fresh VS Code download requires **macOS 15 (Sequoia) or later**. Full MacTeX installs TeX Live 2026 system-wide. The installer uses Python 3.11–3.13 for compatibility with MacTeX 2026's bundled `minted`. [VS Code macOS support](https://code.visualstudio.com/docs/supporting/faq#_can-i-run-vs-code-on-old-macos-versions) · [Zed macOS requirements](https://zed.dev/docs/macos) · [MacTeX](https://tug.org/mactex/)
 
 Release notes describe the verification performed for each installer.
 
@@ -59,23 +69,25 @@ TeX Draftroom uses `latex-workstation` as its local data directory name so it ca
 
 ## Editing and previewing
 
-Open your project folder in Zed. When Zed prompts you about a project you trust, choose **Trust and Continue**. Open its main `.tex` file and save it to build the PDF.
+Open your project folder in the editor you chose. Approve the editor's trust prompt for projects you trust, then open the main `.tex` file.
 
 | Action | Shortcut |
 | --- | --- |
-| Build or refresh the PDF | **Ctrl+S** on Linux or Windows, **Command+S** on macOS |
-| Jump from code to the PDF | Click a source line in Zed, then press **Ctrl+Alt+J** on Linux or Windows, or **Command+Option+J** on macOS |
+| Build or refresh the PDF | Save with **Ctrl+S** on Linux or Windows, **Command+S** on macOS |
+| Open the PDF tab in VS Code | **Ctrl+Alt+V** on Linux or Windows, **Command+Option+V** on macOS |
+| Jump from code to the PDF in either editor | Place the cursor on a source line, then press **Ctrl+Alt+J** on Linux or Windows, or **Command+Option+J** on macOS |
+| Jump from the PDF to code in VS Code | **Double-click** rendered text in LaTeX Workshop's PDF tab |
 | Jump from the PDF to code on Linux | **Shift+left-click** rendered text in Okular's **Browse** mode |
 | Jump from the PDF to code on Windows | **Double-click** rendered text in SumatraPDF |
 | Jump from the PDF to code on macOS | **Shift+Command-click** rendered text in Skim |
 
-Open the two-page example in Zed, save `main.tex`, then use your source shortcut on the sentence in `sections/second-page.tex` to jump to page two. Use your PDF viewer's gesture to return to the included file. [Two-page example](examples/two-page)
+Open the two-page example and build `main.tex`. In VS Code, use **LaTeX Workshop: Build LaTeX project** from the Command Palette for the first build, then open the PDF tab. Use your source shortcut on the sentence in `sections/second-page.tex` to jump to page two. Use your PDF viewer's gesture to return to the included file. [Two-page example](examples/two-page) · [LaTeX Workshop PDF viewer](https://github.com/James-Yu/LaTeX-Workshop/wiki/View)
 
 On macOS, allow the Automation prompt if Zed asks to control Skim when you build or jump to the PDF.
 
 ### Importing an Overleaf project
 
-Export the full project ZIP from Overleaf and open the extracted folder in Zed. Keep the original images, bibliography files, custom classes, and fonts. Select the same compiler as the Overleaf project.
+Export the full project ZIP from Overleaf and open the extracted folder in your editor. Keep the original images, bibliography files, custom classes, and fonts. Select the same compiler as the Overleaf project.
 
 | Compiler | Setting in the project's `latexmkrc` |
 | --- | --- |
@@ -94,7 +106,7 @@ source "${XDG_CONFIG_HOME:-$HOME/.config}/latex-workstation/env.sh"
 latexmk main.tex
 ```
 
-The Linux environment file is generated by the full installer. On Windows, run `latexmk main.tex` in a new terminal. On macOS, use the same build launcher as Zed so `minted` has the selected Python on its path.
+The Linux environment file is generated by the full installer. On Windows, run `latexmk main.tex` in a new terminal. On macOS, use the installed build launcher so `minted` has the selected Python on its path. Use `latexmk-vscode` in place of `latexmk` in this path if you configured VS Code.
 
 ```bash
 "$HOME/Library/Application Support/latex-workstation/bin/latexmk" main.tex
@@ -104,23 +116,25 @@ In configuration-only mode, put the existing TeX installation on your path befor
 
 ## Installation options
 
+With VS Code, configuration-only mode requires a working TeX installation and VS Code Stable with LaTeX Workshop already installed. On Linux, make the `code` command available on your path. The installer writes to the editor's default user settings and backs up any settings file it changes.
+
 ### Linux
 
 | Command | Behavior |
 | --- | --- |
 | `./install.sh --skip-system-packages` | Uses existing system dependencies. |
-| `./install.sh --configure-only` | Configures existing native builds of Zed, Texlab, and Okular with a working TeX installation. The LaTeX extension is installed on Zed's next launch if needed. |
+| `./install.sh --configure-only` | Configures the existing TeX and editor tools. For Zed, provide Texlab and Okular. |
 | `./install.sh --tex-repository https://MIRROR/path/to/systems/texlive/tlnet` | Uses a specific TeX Live 2026 HTTPS mirror. You can also pass the directory of an extracted TeX Live 2026 ISO. |
 
-For `--skip-system-packages`, provide Python 3.9 or newer, native Okular, Perl with File::Find, sigtrap, and Digest::SHA, `libcrypt.so.1`, the Vulkan loader, the X11 xkbcommon library, Fontconfig, Ghostscript, curl, GnuPG, tar, and xz.
+For `--skip-system-packages`, provide Python 3.9 or newer, Perl with File::Find, sigtrap, and Digest::SHA, `libcrypt.so.1`, Fontconfig, Ghostscript, curl, GnuPG, tar, and xz. Zed needs Okular, the Vulkan loader, and the X11 xkbcommon library. VS Code needs its desktop runtime libraries, including GTK 3, NSS, ALSA, GBM, and xkbcommon.
 
-The installer selects current CTAN while it serves TeX Live 2026, then uses the frozen 2026 repository when available. Rerunning it reuses a working full TeX Live installation at its target path. Configuration changes are merged with your existing settings. Original versions of changed files are backed up under `${XDG_DATA_HOME:-$HOME/.local/share}/latex-workstation/backups`. Modified Zed settings are written as JSON, with their previous comments and formatting available in those backups.
+The installer selects current CTAN while it serves TeX Live 2026, then uses the frozen 2026 repository when available. Rerunning it reuses a working full TeX Live installation at its target path. Configuration changes are merged with your existing settings. Original versions of changed files are backed up under `${XDG_DATA_HOME:-$HOME/.local/share}/latex-workstation/backups`. Modified editor settings are written as JSON, with their previous comments and formatting available in those backups.
 
 ### Windows
 
 | Command | Behavior |
 | --- | --- |
-| `.\install-windows.cmd -ConfigureOnly` | Uses existing native Zed, SumatraPDF, Python, Texlab, and TeX Live. |
+| `.\install-windows.cmd -ConfigureOnly` | Uses existing Python, TeX, and the selected editor's tools. For Zed, provide Texlab and SumatraPDF. |
 | `.\install-windows.cmd -TexDirectory C:\texlive\2026` | Selects an alternative writable TeX Live installation root. |
 | `.\install-windows.cmd -TexRepository https://MIRROR/path/to/systems/texlive/tlnet` | Selects a TeX Live 2026 HTTPS mirror. A local extracted TeX Live 2026 installer and package repository also works. |
 
@@ -130,17 +144,17 @@ The Windows installer records its TeX Live log under `%LOCALAPPDATA%\latex-works
 
 | Command | Behavior |
 | --- | --- |
-| `./install-macos.sh --configure-only` | Uses existing Python 3.11–3.13, Zed, Skim, Texlab, and TeX. The LaTeX extension installs on Zed's next launch if needed. |
+| `./install-macos.sh --configure-only` | Uses existing Python 3.11–3.13, TeX, and the selected editor's tools. For Zed, provide Texlab and Skim. |
 
-The installer looks for Zed and Skim in `~/Applications` and `/Applications`. It sets Skim's custom Sync editor to Zed and refreshes the PDF after a successful build. It backs up changed Zed settings, latexmk defaults, and existing Skim preferences under `~/Library/Application Support/latex-workstation/backups`.
+The installer looks for desktop apps in `~/Applications` and `/Applications`. For Zed it sets Skim's custom Sync editor to Zed and refreshes the PDF after a successful build. It backs up changed editor settings, latexmk defaults, and existing Skim preferences under `~/Library/Application Support/latex-workstation/backups`.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| Saving produces no PDF | Open the main `.tex` file and check the build log. If Zed opened the project in Restricted Mode, trust the folder if you recognize it. |
+| Saving produces no PDF | Open the main `.tex` file and check the build log. If your editor opened a familiar project in Restricted Mode, trust the folder. |
 | The source shortcut finds no PDF location | Save and wait for the build. Keep the PDF and its `.synctex.gz` file together inside the project folder. |
-| Clicking the PDF opens another editor or does nothing | Use Shift-click in Okular's **Browse** mode, double-click in SumatraPDF, or Shift+Command-click in Skim. Quit and reopen the viewer so it loads the configured inverse-search command. |
+| Clicking the PDF opens another editor or does nothing | In VS Code, open the LaTeX Workshop PDF tab and double-click the rendered text. In Zed's viewer, use Shift-click in Okular's **Browse** mode, double-click in SumatraPDF, or Shift+Command-click in Skim. |
 | macOS builds but Skim does not respond | Open Skim once from Applications. Check **System Settings → Privacy & Security → Automation** for permission to control Skim. On Monterey, use **System Preferences → Security & Privacy → Privacy → Automation**. |
 | WinGet is missing or fails to locate the apps | Install or update App Installer from Microsoft Store. The package uses the WinGet community source for the official app installers. |
 | Linux TeX Live download stalls | Rerun the installer or select another 2026 mirror with `--tex-repository`. The installer log is at `${XDG_DATA_HOME:-$HOME/.local/share}/latex-workstation/texlive-install.log`. |

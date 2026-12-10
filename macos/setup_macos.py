@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,6 +21,9 @@ import setup as common
 SKIM_ID = "net.sourceforge.skim-app.skim"
 ZED_ID = "dev.zed.Zed"
 ZED_CLI = "Contents/MacOS/cli"
+VSCODE_APP = "Visual Studio Code"
+VSCODE_ID = "com.microsoft.VSCode"
+VSCODE_CLI = "Contents/Resources/app/bin/code"
 DISPLAYLINE = "Contents/SharedSupport/displayline"
 ZED_RELEASE = "https://github.com/zed-industries/zed/releases/download/v1.31.0"
 ZED_CHECKSUMS = {
@@ -59,7 +63,22 @@ def app_tool(app, bundle_id, relative_tool):
     return None
 
 
-def ensure_app(name, bundle_id, relative_tool, url, checksum, staging, configure_only):
+@contextmanager
+def app_contents(image, staging):
+    with tempfile.TemporaryDirectory(prefix="app-", dir=staging) as temporary:
+        if image.suffix == ".zip":
+            subprocess.run(["/usr/bin/ditto", "-x", "-k", image, temporary], check=True)
+            yield Path(temporary)
+        else:
+            subprocess.run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly",
+                            "-mountpoint", temporary, image], check=True)
+            try:
+                yield Path(temporary)
+            finally:
+                subprocess.run(["/usr/bin/hdiutil", "detach", temporary], check=True)
+
+
+def ensure_app(name, bundle_id, relative_tool, staging, configure_only, source, *, zipped=False):
     personal_apps = common.HOME_DIR / "Applications"
     target = personal_apps / f"{name}.app"
     for candidate in (target, Path("/Applications") / target.name):
@@ -68,25 +87,28 @@ def ensure_app(name, bundle_id, relative_tool, url, checksum, staging, configure
     if configure_only or target.exists() or target.is_symlink():
         raise RuntimeError(f"Install a working {name}.app in /Applications or ~/Applications.")
 
-    image = staging / f"{name}.dmg"
-    download(url, image, checksum)
+    archive = staging / (f"{name}.zip" if zipped else f"{name}.dmg")
+    url, checksum = source()
+    download(url, archive, checksum)
     personal_apps.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="mount-", dir=staging) as mount:
-        subprocess.run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly",
-                        "-mountpoint", mount, image], check=True)
-        try:
-            app = Path(mount) / target.name
-            if not app_tool(app, bundle_id, relative_tool):
-                raise RuntimeError(f"The disk image does not contain the expected {name}.app.")
-            subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
-            with tempfile.TemporaryDirectory(prefix=".latex-workstation-", dir=personal_apps) as temporary:
-                copy = Path(temporary) / target.name
-                subprocess.run(["/usr/bin/ditto", app, copy], check=True)
-                copy.rename(target)
-        finally:
-            subprocess.run(["/usr/bin/hdiutil", "detach", mount], check=True)
-    image.unlink()
+    with app_contents(archive, staging) as extracted:
+        app = extracted / target.name
+        if not app_tool(app, bundle_id, relative_tool):
+            raise RuntimeError(f"The download does not contain the expected {name}.app.")
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
+        with tempfile.TemporaryDirectory(prefix=".latex-workstation-", dir=personal_apps) as temporary:
+            copy = Path(temporary) / target.name
+            subprocess.run(["/usr/bin/ditto", app, copy], check=True)
+            copy.rename(target)
+    archive.unlink()
     return target / relative_tool
+
+
+def vscode_source(arch, staging):
+    version = common.command_output("/usr/bin/sw_vers", "-productVersion").strip()
+    if int(version.split(".", 1)[0]) < 15:
+        raise RuntimeError("The current VS Code download requires macOS 15 or later. Choose Zed or use an existing compatible VS Code.")
+    return common.vscode_download("darwin-arm64" if arch == "aarch64" else "darwin", staging)
 
 
 def full_tex_live(tex_bin):
@@ -141,28 +163,19 @@ def configure_skim(zed):
         subprocess.run([*defaults, "write", SKIM_ID, key, *value_args], check=True)
 
 
-def configure(tex_bin, texlab, zed, displayline, staging):
+def configure_build(tex_bin, editor, staging):
     for tool in ("latexmk", "synctex"):
         if not os.access(tex_bin / tool, os.X_OK):
             raise RuntimeError(f"{tool} was not found in {tex_bin}. Put an existing TeX installation on PATH.")
     bin_dir = common.STATE / "bin"
-    helper = common.STATE / "lib/latex-jump-to-pdf"
-    latexmk = bin_dir / "latexmk"
-    jump = bin_dir / "latex-jump-to-pdf"
+    latexmk = bin_dir / ("latexmk-vscode" if editor == "vscode" else "latexmk")
     python_shim = bin_dir / "python3"
     python = shlex.quote(sys.executable)
     common.write_file(python_shim, f'#!/bin/sh\nexec {python} "$@"\n', mode=0o755)
-    common.write_file(helper, (common.PACKAGE / "bin/latex-jump-to-pdf").read_bytes())
     path_prefix = shlex.quote(os.pathsep.join((str(bin_dir), str(tex_bin), "/usr/local/bin", "/opt/homebrew/bin")))
     path_line = f'export PATH={path_prefix}:"$PATH"\n'
     common.write_file(
         latexmk, f'#!/bin/sh\n{path_line}exec {shlex.quote(str(tex_bin / "latexmk"))} "$@"\n', mode=0o755,
-    )
-    common.write_file(
-        jump, f'#!/bin/sh\n{path_line}'
-        f'export LATEX_WORKSTATION_VIEWER={shlex.quote(str(displayline))}\n'
-        f'export LATEX_WORKSTATION_SYNCTEX={shlex.quote(str(tex_bin / "synctex"))}\n'
-        f'exec {python} {shlex.quote(str(helper))} "$@"\n', mode=0o755,
     )
     # latexmk reads the XDG user file first when present, then falls back to ~/.latexmkrc.
     xdg_rc = Path(os.environ.get("XDG_CONFIG_HOME") or common.CONFIG) / "latexmk/latexmkrc"
@@ -170,6 +183,19 @@ def configure(tex_bin, texlab, zed, displayline, staging):
 
     os.environ["PATH"] = os.pathsep.join((str(bin_dir), os.environ["PATH"]))
     common.verify_toolchain(latexmk, tex_bin, staging)
+    return latexmk
+
+
+def configure_zed_workflow(tex_bin, latexmk, texlab, zed, displayline):
+    helper = common.STATE / "lib/latex-jump-to-pdf"
+    jump = common.STATE / "bin/latex-jump-to-pdf"
+    common.write_file(helper, (common.PACKAGE / "bin/latex-jump-to-pdf").read_bytes())
+    common.write_file(
+        jump, '#!/bin/sh\n'
+        f'export LATEX_WORKSTATION_VIEWER={shlex.quote(str(displayline))}\n'
+        f'export LATEX_WORKSTATION_SYNCTEX={shlex.quote(str(tex_bin / "synctex"))}\n'
+        f'exec {shlex.quote(sys.executable)} {shlex.quote(str(helper))} "$@"\n', mode=0o755,
+    )
     common.configure_zed(
         latexmk, texlab, displayline, ["-r", "-g", "%l", "%p", "%f"],
         {"command": shlex.quote(str(jump))}, shortcut="cmd-alt-j",
@@ -180,31 +206,45 @@ def configure(tex_bin, texlab, zed, displayline, staging):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configure-only", action="store_true", help="Use the installed native tools.")
+    parser.add_argument("--editor", choices=("zed", "vscode"), help="Select Zed or VS Code.")
     args = parser.parse_args()
     if sys.platform != "darwin" or os.geteuid() == 0:
         parser.error("Run install-macos.sh on macOS as your regular desktop user.")
+    editor = common.choose_editor(args.editor)
     # Select native apps even if Terminal itself was launched with Rosetta.
     arm = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True)
     arch = "aarch64" if arm.stdout.strip() == "1" else "x86_64"
-    if subprocess.run(["/usr/bin/pgrep", "-x", "zed|Zed|Skim"], stdout=subprocess.DEVNULL).returncode == 0:
-        raise RuntimeError("Quit Zed and Skim before running setup so they reload the new settings.")
+    apps = "Code" if editor == "vscode" else "zed|Zed|Skim"
+    if subprocess.run(["/usr/bin/pgrep", "-x", apps], stdout=subprocess.DEVNULL).returncode == 0:
+        raise RuntimeError("Quit VS Code before running setup." if editor == "vscode"
+                           else "Quit Zed and Skim before running setup so they reload the new settings.")
 
     with tempfile.TemporaryDirectory(prefix="latex-workstation-") as temporary:
         staging = Path(temporary).resolve()
+        if editor == "vscode":
+            code = ensure_app(VSCODE_APP, VSCODE_ID, VSCODE_CLI, staging, args.configure_only,
+                              lambda: vscode_source(arch, staging), zipped=True)
         tex_bin = ensure_tex(staging, args.configure_only)
-        zed = ensure_app("Zed", ZED_ID, ZED_CLI, f"{ZED_RELEASE}/Zed-{arch}.dmg",
-                         ZED_CHECKSUMS[arch], staging, args.configure_only)
-        displayline = ensure_app("Skim", SKIM_ID, DISPLAYLINE, SKIM_DMG,
-                                 SKIM_SHA256, staging, args.configure_only)
-        texlab = common.install_texlab(arch, staging, macos=True, configure_only=args.configure_only)
-        if not args.configure_only:
-            common.install_extension(staging)
-        configure(tex_bin, texlab, zed, displayline, staging)
+        latexmk = configure_build(tex_bin, editor, staging)
+        if editor == "vscode":
+            common.configure_vscode(code, latexmk, tex_bin / "synctex", args.configure_only)
+        else:
+            zed = ensure_app("Zed", ZED_ID, ZED_CLI, staging, args.configure_only,
+                             lambda: (f"{ZED_RELEASE}/Zed-{arch}.dmg", ZED_CHECKSUMS[arch]))
+            displayline = ensure_app("Skim", SKIM_ID, DISPLAYLINE, staging, args.configure_only,
+                                     lambda: (SKIM_DMG, SKIM_SHA256))
+            texlab = common.install_texlab(arch, staging, macos=True, configure_only=args.configure_only)
+            if not args.configure_only:
+                common.install_extension(staging)
+            configure_zed_workflow(tex_bin, latexmk, texlab, zed, displayline)
 
     if common.BACKUPS.exists():
         print(f"Original configuration files: {common.BACKUPS}")
-    print("Ready in Zed: Command+S to build and Command+Option+J to jump to the PDF.")
-    print("In Skim, Shift+Command-click the PDF to jump back to Zed.")
+    if editor == "vscode":
+        common.print_vscode_help()
+    else:
+        print("Ready in Zed: Command+S to build and Command+Option+J to jump to the PDF.")
+        print("In Skim, Shift+Command-click the PDF to jump back to Zed.")
 
 
 if __name__ == "__main__":

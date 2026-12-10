@@ -2,6 +2,8 @@
 [CmdletBinding()]
 param(
     [switch]$ConfigureOnly,
+    [ValidateSet('zed', 'vscode')]
+    [string]$Editor,
     [string]$TexDirectory,
     [string]$TexRepository,
     [switch]$Help
@@ -11,8 +13,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if ($Help) {
-    Write-Output 'Usage: install-windows.cmd [-ConfigureOnly] [-TexDirectory PATH] [-TexRepository URL_OR_PATH]'
-    Write-Output 'Installs TeX Live 2026, Zed, SumatraPDF, and two-way SyncTeX for the current user.'
+    Write-Output 'Usage: install-windows.cmd [-Editor zed|vscode] [-ConfigureOnly] [-TexDirectory PATH] [-TexRepository URL_OR_PATH]'
+    Write-Output 'Installs full TeX Live 2026 and your choice of editor. The default is Zed.'
     exit 0
 }
 
@@ -64,7 +66,20 @@ try {
     if ($ConfigureOnly -and $TexRepository) {
         throw '-TexRepository applies only to a full installation.'
     }
-    if (Get-Process -Name Zed, SumatraPDF -ErrorAction SilentlyContinue) {
+    if (-not $Editor) {
+        $Editor = 'zed'
+        if ($Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected) {
+            do {
+                $choice = Read-Host 'Choose an editor [1] Zed (default)  [2] VS Code'
+                if ($choice -eq '2') { $Editor = 'vscode' }
+            } while ($choice -notin @('', '1', '2'))
+        }
+    }
+    if ($Editor -eq 'vscode') {
+        if (Get-Process -Name Code -ErrorAction SilentlyContinue) {
+            throw 'Close VS Code before running setup.'
+        }
+    } elseif (Get-Process -Name Zed, SumatraPDF -ErrorAction SilentlyContinue) {
         throw 'Close Zed and SumatraPDF, then rerun the installer so they can load the new settings.'
     }
 
@@ -78,30 +93,44 @@ try {
         }
     }
 
-    $zedCandidates = @(
-        "$env:LOCALAPPDATA\Programs\Zed\bin\zed.exe",
-        "$env:ProgramFiles\Zed\bin\zed.exe"
-    )
-    $zed = Find-Application 'zed.exe' $zedCandidates
-    if (-not $zed) {
-        Install-WinGetPackage 'ZedIndustries.Zed'
+    $setupArgs = @('-B', "$PSScriptRoot\windows\setup_windows.py", '--editor', $Editor.ToLowerInvariant())
+    if ($Editor -eq 'vscode') {
+        $codeCandidates = @(
+            "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd",
+            "$env:ProgramFiles\Microsoft VS Code\bin\code.cmd"
+        )
+        $code = Find-Application 'code.cmd' $codeCandidates
+        if (-not $code) {
+            Install-WinGetPackage 'Microsoft.VisualStudioCode'
+            $code = Find-Application 'code.cmd' $codeCandidates
+        }
+        if (-not $code) { throw 'Could not locate the VS Code CLI. Add its bin directory to Path and rerun setup.' }
+        $setupArgs += @('--editor-cli', $code)
+    } else {
+        $zedCandidates = @(
+            "$env:LOCALAPPDATA\Programs\Zed\bin\zed.exe",
+            "$env:ProgramFiles\Zed\bin\zed.exe"
+        )
         $zed = Find-Application 'zed.exe' $zedCandidates
-    }
+        if (-not $zed) {
+            Install-WinGetPackage 'ZedIndustries.Zed'
+            $zed = Find-Application 'zed.exe' $zedCandidates
+        }
 
-    $sumatraCandidates = @(
-        "$env:LOCALAPPDATA\SumatraPDF\SumatraPDF.exe",
-        "$env:ProgramFiles\SumatraPDF\SumatraPDF.exe"
-    )
-    $sumatra = Find-Application 'SumatraPDF.exe' $sumatraCandidates
-    if (-not $sumatra) {
-        Install-WinGetPackage 'SumatraPDF.SumatraPDF'
+        $sumatraCandidates = @(
+            "$env:LOCALAPPDATA\SumatraPDF\SumatraPDF.exe",
+            "$env:ProgramFiles\SumatraPDF\SumatraPDF.exe"
+        )
         $sumatra = Find-Application 'SumatraPDF.exe' $sumatraCandidates
+        if (-not $sumatra) {
+            Install-WinGetPackage 'SumatraPDF.SumatraPDF'
+            $sumatra = Find-Application 'SumatraPDF.exe' $sumatraCandidates
+        }
+        if (-not $zed -or -not $sumatra) {
+            throw 'Could not find the native Zed CLI or SumatraPDF. Add their directories to Path and rerun the installer.'
+        }
+        $setupArgs += @('--editor-cli', $zed, '--viewer', $sumatra)
     }
-    if (-not $zed -or -not $sumatra) {
-        throw 'Could not find the native Zed CLI or SumatraPDF. Add their directories to Path and rerun the installer.'
-    }
-
-    $setupArgs = @('-B', "$PSScriptRoot\windows\setup_windows.py", '--zed', $zed, '--viewer', $sumatra)
     if ($ConfigureOnly) { $setupArgs += '--configure-only' }
     if ($TexDirectory) { $setupArgs += @('--tex-directory', $TexDirectory) }
     if ($TexRepository) { $setupArgs += @('--tex-repository', $TexRepository) }

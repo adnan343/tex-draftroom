@@ -1,6 +1,6 @@
 # Contributing
 
-For an installation or navigation bug, include the operating system and version, CPU architecture, Zed and PDF viewer versions, the installer command you ran, and the relevant error output. Use a small example project or a snippet that reproduces the problem. Review logs for private filenames or project data before posting.
+For an installation or navigation bug, include the operating system and version, CPU architecture, editor and PDF viewer versions, the installer command you ran, and the relevant error output. Use a small example project or a snippet that reproduces the problem. Review logs for private filenames or project data before posting.
 
 ## Check a change locally
 
@@ -19,10 +19,12 @@ test_profile="$(mktemp -d)"
 XDG_CONFIG_HOME="$test_profile/config" \
 XDG_DATA_HOME="$test_profile/data" \
 XDG_CACHE_HOME="$test_profile/cache" \
-./install.sh --configure-only
+./install.sh --configure-only --editor zed
 ```
 
 For editor changes, try the [two-page example](examples/two-page) and verify build-on-save, Ctrl+Alt+J, and the viewer’s inverse-search gesture. For system dependency changes, record the distro and version used for verification.
+
+For VS Code, install LaTeX Workshop in the test profile, then run the same configuration check with `--editor vscode` or `-Editor vscode` on Windows. Open the PDF using LaTeX Workshop and verify a double-click returns to the included source file.
 
 Keep the installer independent of machine-specific paths. Use upstream sources for software downloads and keep private documents, caches, and build outputs out of commits.
 

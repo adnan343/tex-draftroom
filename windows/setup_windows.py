@@ -228,8 +228,9 @@ def configure_workflow(tex_bin, texlab, zed, viewer):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--zed", type=Path, required=True)
-    parser.add_argument("--viewer", type=Path, required=True)
+    parser.add_argument("--editor", choices=("zed", "vscode"), default="zed")
+    parser.add_argument("--editor-cli", "--zed", type=Path, required=True)
+    parser.add_argument("--viewer", type=Path)
     parser.add_argument("--configure-only", action="store_true")
     parser.add_argument("--tex-directory", type=Path)
     parser.add_argument("--tex-repository")
@@ -238,8 +239,10 @@ def main():
         parser.error("Run this installer with Python 3.11 or later on Windows.")
     if args.configure_only and args.tex_repository:
         parser.error("--tex-repository applies only to a full installation.")
-    if not args.zed.is_file() or not args.viewer.is_file():
-        parser.error("Use the full paths to the native Zed CLI and SumatraPDF.")
+    if not args.editor_cli.is_file():
+        parser.error("Use the full path to the selected editor CLI.")
+    if args.editor == "zed" and (args.viewer is None or not args.viewer.is_file()):
+        parser.error("Use the full path to SumatraPDF for Zed.")
 
     root = tex_root_from_args(args.tex_directory)
     if not args.configure_only and not str(root).isascii():
@@ -265,21 +268,29 @@ def main():
                 tex_bin = install_tex(root, args.tex_repository, staging)
             python_bin = Path(sys.executable).parent
             os.environ["PATH"] = with_path(os.environ.get("PATH", ""), (tex_bin, python_bin))
-            texlab = common.install_texlab("x86_64", staging, windows=True, configure_only=args.configure_only)
-            if not args.configure_only:
-                common.install_extension(staging)
-
             common.configure_latexmk(latexmk_user_config())
             common.verify_toolchain(tex_bin / "latexmk.exe", tex_bin, staging)
-            configure_workflow(tex_bin, texlab, args.zed, args.viewer)
+            if args.editor == "vscode":
+                common.configure_vscode(
+                    args.editor_cli, tex_bin / "latexmk.exe", tex_bin / "synctex.exe", args.configure_only,
+                    tool_env={"PATH": os.environ["PATH"]},
+                )
+            else:
+                texlab = common.install_texlab("x86_64", staging, windows=True, configure_only=args.configure_only)
+                if not args.configure_only:
+                    common.install_extension(staging)
+                configure_workflow(tex_bin, texlab, args.editor_cli, args.viewer)
             if not args.configure_only:
-                update_user_path((tex_bin, python_bin, args.zed.parent))
+                update_user_path((tex_bin, python_bin, args.editor_cli.parent))
                 (common.STATE / "tex-install.pending").unlink(missing_ok=True)
 
     if common.BACKUPS.exists():
         print(f"Original configuration files: {common.BACKUPS}")
-    print("Ready in Zed: Ctrl+S to build, Ctrl+Alt+J to jump to the PDF.")
-    print("In SumatraPDF, double-click rendered text to jump back to Zed.")
+    if args.editor == "vscode":
+        common.print_vscode_help()
+    else:
+        print("Ready in Zed: Ctrl+S to build, Ctrl+Alt+J to jump to the PDF.")
+        print("In SumatraPDF, double-click rendered text to jump back to Zed.")
 
 
 if __name__ == "__main__":

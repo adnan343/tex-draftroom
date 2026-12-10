@@ -24,6 +24,8 @@ PACKAGE = Path(__file__).resolve().parent
 YEAR = "2026"
 TEXLAB_VERSION = "5.26.0"
 EXTENSION_VERSION = "0.2.3"
+VSCODE_EXTENSION = "james-yu.latex-workshop"
+VSCODE_RECIPE = "TeX Draftroom (latexmk)"
 CTAN = "https://mirror.ctan.org/systems/texlive/tlnet"
 HISTORIC = f"https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/{YEAR}"
 HOME_DIR = Path.home()
@@ -62,6 +64,26 @@ SYSTEM_PACKAGES = {
         "ghostscript", "libcrypt.so.1()(64bit)", "libvulkan1", "libxkbcommon-x11-0", "okular",
     ],
 }
+ZED_PACKAGES = {"okular", "libvulkan1", "libxkbcommon-x11-0", "vulkan-loader", "libxkbcommon-x11"}
+VSCODE_PACKAGES = {
+    "apt-get": ["libgtk-3-0", "libnss3", "libasound2", "libgbm1", "libxkbcommon0"],
+    "dnf": ["gtk3", "nss", "alsa-lib", "mesa-libgbm", "libxkbcommon"],
+    "pacman": ["gtk3", "nss", "alsa-lib", "mesa", "libxkbcommon"],
+    "zypper": ["libgtk-3-0", "mozilla-nss", "libasound2", "libgbm1", "libxkbcommon0"],
+}
+
+
+def choose_editor(editor):
+    if editor or not sys.stdin.isatty():
+        return editor or "zed"
+    while True:
+        try:
+            answer = input("Choose an editor [1] Zed (default)  [2] VS Code: ").strip()
+        except EOFError:
+            return "zed"
+        if answer in ("", "1", "2"):
+            return "vscode" if answer == "2" else "zed"
+        print("Enter 1 or 2.", file=sys.stderr)
 
 
 def executable(name):
@@ -78,8 +100,15 @@ def command_output(*args, env=None, cwd=None):
     return subprocess.check_output(args, env=env, cwd=cwd, text=True, stderr=subprocess.STDOUT)
 
 
-def system_dependencies(skip):
-    needed = [name for name in ("curl", "perl", "gpg", "tar", "xz", "okular", "fc-cache", "gs")
+def system_dependencies(skip, editor):
+    commands = ["curl", "perl", "gpg", "tar", "xz", "fc-cache", "gs"]
+    libraries = ["libcrypt.so.1"]
+    if editor == "zed":
+        commands.append("okular")
+        libraries.extend(("libvulkan.so.1", "libxkbcommon-x11.so.0"))
+    else:
+        libraries.extend(("libgtk-3.so.0", "libnss3.so", "libasound.so.2", "libgbm.so.1", "libxkbcommon.so.0"))
+    needed = [name for name in commands
               if not shutil.which(name)]
     if "perl" not in needed:
         result = subprocess.run(
@@ -88,7 +117,7 @@ def system_dependencies(skip):
         )
         if result.returncode:
             needed.append("Perl File::Find, sigtrap and Digest::SHA")
-    for library in ("libcrypt.so.1", "libvulkan.so.1", "libxkbcommon-x11.so.0"):
+    for library in libraries:
         try:
             ctypes.CDLL(library)
         except OSError:
@@ -110,16 +139,37 @@ def system_dependencies(skip):
         "pacman": ["-S", "--needed"],
         "zypper": ["install", "-y"],
     }[manager]
-    subprocess.run(["sudo", manager, *install, *SYSTEM_PACKAGES[manager]], check=True)
-    system_dependencies(skip=True)
+    packages = SYSTEM_PACKAGES[manager]
+    if editor == "vscode":
+        vscode_packages = VSCODE_PACKAGES[manager].copy()
+        if manager == "apt-get":
+            for index, package in enumerate(vscode_packages):
+                if package in ("libgtk-3-0", "libasound2"):
+                    renamed = package + "t64"
+                    result = subprocess.run(["apt-cache", "show", renamed], capture_output=True, text=True)
+                    if f"Package: {renamed}\n" in result.stdout:
+                        vscode_packages[index] = renamed
+        packages = [package for package in packages if package not in ZED_PACKAGES] + vscode_packages
+    subprocess.run(["sudo", manager, *install, *packages], check=True)
+    system_dependencies(True, editor)
 
 
-def fetch(url, target):
+def fetch(url, target, *, timeout=240):
     subprocess.run([
         "curl", "--fail", "--location", "--silent", "--show-error", "--retry", "2",
-        "--connect-timeout", "15", "--max-time", "240",
+        "--connect-timeout", "15", "--max-time", str(timeout),
         "--proto", "=https", "--proto-redir", "=https", "--output", str(target), url,
     ], check=True)
+
+
+def vscode_download(platform_name, folder):
+    metadata = folder / "vscode-release.json"
+    fetch(f"https://update.code.visualstudio.com/api/update/{platform_name}/stable/latest", metadata)
+    release = json.loads(metadata.read_text())
+    url, checksum = release.get("url", ""), release.get("sha256hash", "")
+    if not url.startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", checksum):
+        raise RuntimeError("Could not verify the VS Code download from Microsoft.")
+    return url, checksum
 
 
 def extract_archive(archive, target):
@@ -237,6 +287,49 @@ def install_zed(folder):
         fetch("https://zed.dev/install.sh", script)
         subprocess.run(["sh", script], check=True)
         return executable("zed")
+
+
+def install_vscode(arch, folder, configure_only):
+    try:
+        return executable("code")
+    except RuntimeError:
+        if configure_only:
+            raise RuntimeError("Install VS Code and make its code command available on PATH.")
+
+    target = STATE / "vscode"
+    cli = target / "bin/code"
+    if not cli.is_file():
+        if target.exists():
+            raise RuntimeError(f"VS Code's installation directory already exists at {target}.")
+        platform_name = "linux-x64" if arch == "x86_64" else "linux-arm64"
+        url, checksum = vscode_download(platform_name, folder)
+        archive = folder / "vscode.tar.gz"
+        print("Downloading VS Code from Microsoft.", flush=True)
+        fetch(url, archive, timeout=1200)
+        digest = hashlib.sha256()
+        with archive.open("rb") as payload:
+            for chunk in iter(lambda: payload.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != checksum:
+            raise RuntimeError("The VS Code download failed its published SHA-256 check.")
+        unpacked = folder / "vscode"
+        unpacked.mkdir()
+        extract_archive(archive, unpacked)
+        app = next(unpacked.glob("VSCode-linux-*"), None)
+        if app is None or not os.access(app / "bin/code", os.X_OK):
+            raise RuntimeError("The VS Code archive is missing the Code CLI.")
+        command_output(app / "bin/code", "--version")
+        app.rename(target)
+
+    write_file(USER_BIN / "code", f'#!/bin/sh\nexec {shlex.quote(str(cli))} "$@"\n', mode=0o755)
+    # Escape the desktop-entry value and its quoted Exec argument.
+    desktop_cli = str(cli).replace("%", "%%").translate(str.maketrans({c: "\\" + c for c in '\\"$`'}))
+    desktop_cli = desktop_cli.replace("\\", "\\\\")
+    icon = str(target / "resources/app/resources/linux/code.png").replace("\\", "\\\\")
+    write_file(DATA / "applications/tex-draftroom-code.desktop",
+               f'[Desktop Entry]\nType=Application\nName=Visual Studio Code\nExec="{desktop_cli}" %F\n'
+               f'Icon={icon}\nCategories=Development;IDE;\n')
+    return cli
 
 
 def install_texlab(arch, folder, *, windows=False, macos=False, configure_only=False):
@@ -372,6 +465,56 @@ def save_json_when_changed(path, previous, replacement):
     if previous != replacement:
         write_file(path, json.dumps(replacement, indent=2, ensure_ascii=False) + "\n",
                    mode=0o600, backup=True)
+
+
+def configure_vscode(code, latexmk, synctex, configure_only, *, tool_env=None):
+    directory = (DATA if sys.platform == "darwin" else CONFIG) / "Code/User"
+    settings_path = directory / "settings.json"
+    original = load_jsonc(settings_path, dict)
+    result = subprocess.run([code, "--locate-extension", VSCODE_EXTENSION], capture_output=True, text=True)
+    extension = result.stdout.strip()
+    if result.returncode or not extension:
+        if configure_only:
+            raise RuntimeError("Install the LaTeX Workshop extension in VS Code before using configuration-only mode.")
+        subprocess.run([code, "--install-extension", VSCODE_EXTENSION], check=True)
+        extension = command_output(code, "--locate-extension", VSCODE_EXTENSION).strip()
+    manifest = Path(extension) / "package.json"
+    if not extension or not manifest.is_file():
+        raise RuntimeError("VS Code could not locate the installed LaTeX Workshop extension.")
+    defaults = json.loads(manifest.read_text(encoding="utf-8"))["contributes"]["configuration"]
+    groups = defaults if isinstance(defaults, list) else [defaults]
+    default_settings = {key: setting for group in groups for key, setting in group["properties"].items()}
+    settings = deepcopy(original)
+    tool = {
+        "name": VSCODE_RECIPE,
+        "command": str(latexmk),
+        "args": ["-cd", "-synctex=1", "-interaction=nonstopmode", "-file-line-error",
+                 "-recorder", "-outdir=%OUTDIR%", "-auxdir=%AUXDIR%", "%DOC%"],
+    }
+    if tool_env:
+        tool["env"] = tool_env
+    recipe = {"name": VSCODE_RECIPE, "tools": [VSCODE_RECIPE]}
+    for key, item in (("latex-workshop.latex.tools", tool), ("latex-workshop.latex.recipes", recipe)):
+        entries = settings.get(key, default_settings[key]["default"])
+        if not isinstance(entries, list):
+            raise RuntimeError(f"Expected a list for {key} in {settings_path}.")
+        settings[key] = [item, *(entry for entry in entries
+                                 if not isinstance(entry, dict) or entry.get("name") != VSCODE_RECIPE)]
+    settings.update({
+        "latex-workshop.latex.autoBuild.run": "onSave",
+        "latex-workshop.latex.recipe.default": VSCODE_RECIPE,
+        "latex-workshop.synctex.path": str(synctex),
+        "latex-workshop.synctex.afterBuild.enabled": True,
+        "latex-workshop.view.pdf.viewer": "tab",
+        "latex-workshop.view.pdf.internal.synctex.keybinding": "double-click",
+    })
+    save_json_when_changed(settings_path, original, settings)
+
+
+def print_vscode_help():
+    modifier = "Command+Option" if sys.platform == "darwin" else "Ctrl+Alt"
+    print(f"Ready in VS Code: save to build, {modifier}+V to open the PDF, {modifier}+J to jump from source.")
+    print("Double-click rendered text in the VS Code PDF tab to jump back to the source.")
 
 
 def configure_zed(latexmk, texlab, viewer, viewer_args, task, *, shortcut="ctrl-alt-j"):
@@ -563,11 +706,13 @@ def main():
     parser.add_argument("--skip-system-packages", action="store_true")
     parser.add_argument("--tex-repository", metavar="URL_OR_DIRECTORY")
     parser.add_argument("--configure-only", action="store_true")
+    parser.add_argument("--editor", choices=("zed", "vscode"), help="Select Zed or VS Code.")
     args = parser.parse_args()
     if args.configure_only and args.tex_repository:
         parser.error("--tex-repository applies only to a full installation.")
     if os.name != "posix" or platform.system() != "Linux" or os.geteuid() == 0:
         raise RuntimeError("Run the installer as a regular Linux desktop user.")
+    args.editor = choose_editor(args.editor)
     arch = platform.machine()
     if not args.configure_only:
         try:
@@ -580,7 +725,7 @@ def main():
         if tuple(map(int, libc.split()[-1].split("."))) < (2, 35):
             raise RuntimeError("The download setup requires glibc 2.35 or later. "
                                "Use --configure-only with native tools on older distributions.")
-        system_dependencies(args.skip_system_packages)
+        system_dependencies(args.skip_system_packages, args.editor)
 
     STATE.mkdir(parents=True, exist_ok=True)
     with (STATE / "setup.lock").open("a") as lock:
@@ -593,38 +738,55 @@ def main():
 
     if BACKUPS.exists():
         print(f"Original configuration files: {BACKUPS}")
-    print("Ready in Zed: Ctrl+S to build, Ctrl+Alt+J to jump to the PDF.")
-    print("In Okular Browse mode: Shift+left-click the PDF to jump to Zed.")
+    if args.editor == "vscode":
+        print_vscode_help()
+    else:
+        print("Ready in Zed: Ctrl+S to build, Ctrl+Alt+J to jump to the PDF.")
+        print("In Okular Browse mode: Shift+left-click the PDF to jump to Zed.")
 
 
 def install(args, arch, staging):
     if args.configure_only:
         latexmk = executable("latexmk")
         tex_bin = latexmk.parent
-        zed, texlab = executable("zed"), executable("texlab")
     else:
         tex_bin = install_tex(arch, args.tex_repository, staging)
         latexmk = tex_bin / "latexmk"
-        zed = install_zed(staging)
-        texlab = install_texlab(arch, staging)
-        install_extension(staging)
-    okular = executable("okular")
     configure_latexmk()
-    helper = STATE / "lib/latex-jump-to-pdf"
-    write_file(helper, (PACKAGE / "bin/latex-jump-to-pdf").read_bytes(), mode=0o755)
-    make_launcher(STATE / "bin/latexmk", latexmk, tex_bin)
-    make_launcher(STATE / "bin/latex-jump-to-pdf", helper, tex_bin)
-    verify_toolchain(STATE / "bin/latexmk", tex_bin, staging)
-    configure_zed(
-        STATE / "bin/latexmk", texlab, okular,
-        ["--unique", "--noraise", "file:%p#src:%l%f"],
-        {"command": shlex.quote(str(STATE / "bin/latex-jump-to-pdf"))},
-    )
-    configure_okular(zed)
+    # Use a separate build launcher so adding VS Code preserves an existing Zed setup.
+    build = STATE / "bin" / ("latexmk-vscode" if args.editor == "vscode" else "latexmk")
+    make_launcher(build, latexmk, tex_bin)
+    verify_toolchain(build, tex_bin, staging)
+    if args.editor == "vscode":
+        code = install_vscode(arch, staging, args.configure_only)
+        synctex = shutil.which("synctex", path=tex_environment(tex_bin)["PATH"])
+        configure_vscode(code, build, synctex, args.configure_only)
+    else:
+        install_zed_workflow(args, arch, staging, build, tex_bin)
     if not args.configure_only:
         configure_fonts(tex_bin)
         configure_path(tex_bin)
         (STATE / "tex-install.pending").unlink(missing_ok=True)
+
+
+def install_zed_workflow(args, arch, staging, build, tex_bin):
+    if args.configure_only:
+        zed, texlab = executable("zed"), executable("texlab")
+    else:
+        zed = install_zed(staging)
+        texlab = install_texlab(arch, staging)
+        install_extension(staging)
+    okular = executable("okular")
+    helper = STATE / "lib/latex-jump-to-pdf"
+    jump = STATE / "bin/latex-jump-to-pdf"
+    write_file(helper, (PACKAGE / "bin/latex-jump-to-pdf").read_bytes(), mode=0o755)
+    make_launcher(jump, helper, tex_bin)
+    configure_zed(
+        build, texlab, okular,
+        ["--unique", "--noraise", "file:%p#src:%l%f"],
+        {"command": shlex.quote(str(jump))},
+    )
+    configure_okular(zed)
 
 
 if __name__ == "__main__":

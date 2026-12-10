@@ -1,13 +1,29 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# -eq 1 && "$1" == "--help" ]]; then
-    echo "Usage: ./install-macos.sh [--configure-only]"
-    echo "Install full MacTeX, Zed and Skim on macOS, or configure existing tools."
-    exit 0
-fi
-if [[ $# -ne 0 && ( $# -ne 1 || "${1:-}" != "--configure-only" ) ]]; then
-    echo "Usage: ./install-macos.sh [--configure-only]" >&2
+usage() {
+    echo "Usage: ./install-macos.sh [--editor zed|vscode] [--configure-only]"
+    echo "Installs full MacTeX and your choice of editor. The default is Zed."
+}
+
+configure_only=false
+validate_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -h|--help) usage; exit 0 ;;
+            --configure-only) configure_only=true ;;
+            --editor)
+                [[ "${2:-}" == zed || "${2:-}" == vscode ]] || return 1
+                shift
+                ;;
+            --editor=zed|--editor=vscode) ;;
+            *) return 1 ;;
+        esac
+        shift
+    done
+}
+if ! validate_arguments "$@"; then
+    usage >&2
     exit 2
 fi
 if [[ $(uname -s) != Darwin || $EUID -eq 0 ]]; then
@@ -16,7 +32,7 @@ if [[ $(uname -s) != Darwin || $EUID -eq 0 ]]; then
 fi
 macos_version=$(/usr/bin/sw_vers -productVersion)
 if (( ${macos_version%%.*} < 12 )); then
-    echo "Zed requires macOS 12 (Monterey) or later." >&2
+    echo "TeX Draftroom requires macOS 12 (Monterey) or later." >&2
     exit 1
 fi
 
@@ -39,7 +55,7 @@ find_python() {
 }
 
 if ! python_bin=$(find_python); then
-    if [[ "${1:-}" == "--configure-only" ]]; then
+    if "$configure_only"; then
         echo "Install Python 3.11, 3.12, or 3.13 before using --configure-only." >&2
         exit 1
     fi
