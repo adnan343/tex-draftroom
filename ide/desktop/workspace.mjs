@@ -12,6 +12,7 @@ const textExtensions = new Set(['.tex', '.ltx', '.bib', '.sty', '.cls', '.bst', 
 const outputFile = /\.(aux|blg|fdb_latexmk|fls|log|out|synctex(?:\.gz)?|toc)$/i;
 const ignoredFolder = new Set(['node_modules', '__MACOSX']);
 const engines = new Map([['pdf', '-pdf'], ['xe', '-xelatex'], ['lua', '-lualatex'], ['project', null]]);
+const latexmkConfig = /^\.?latexmkrc$/i;
 
 function isWithin(root, target) {
   const remainder = relative(root, target);
@@ -19,7 +20,7 @@ function isWithin(root, target) {
 }
 
 function editable(file) {
-  return /^(?:\.?latexmkrc)$/i.test(basename(file)) || textExtensions.has(extname(file).toLowerCase());
+  return latexmkConfig.test(basename(file)) || textExtensions.has(extname(file).toLowerCase());
 }
 
 function portable(file) {
@@ -80,14 +81,20 @@ async function listFiles(root, folder = root) {
 }
 
 async function mainFile(root, files) {
-  const candidates = files.filter(file => /\.(tex|ltx)$/i.test(file.path));
-  for (const preferred of ['main.tex', 'paper.tex', 'thesis.tex']) {
-    if (candidates.some(file => file.path === preferred)) return preferred;
+  const candidates = files.filter(file => /\.(tex|ltx)$/i.test(file.path)).map(file => file.path);
+  const ordered = new Set([
+    ...['main.tex', 'paper.tex', 'thesis.tex'].filter(file => candidates.includes(file)),
+    ...candidates.filter(file => !file.includes('/')),
+    ...candidates
+  ]);
+  for (const file of ordered) {
+    const source = (await readFile(join(root, file), 'utf8'))
+      .replace(/(?<!\\)%[^\r\n]*/g, '')
+      .replace(/\\begin\s*\{(verbatim\*?|Verbatim\*?|lstlisting|minted|comment|filecontents\*?)\}[\s\S]*?\\end\s*\{\1\}/g, '')
+      .replace(/\\verb\b\*?(\S).*?\1/g, '');
+    if (/(?<!\\)\\begin\s*\{document\}/.test(source)) return file;
   }
-  for (const file of candidates) {
-    if (/(?:^|\n)\s*\\documentclass\b/.test(await readFile(join(root, file.path), 'utf8'))) return file.path;
-  }
-  return candidates[0]?.path || null;
+  return null;
 }
 
 function fields(output) {
@@ -127,7 +134,11 @@ export class Workspace {
   }
 
   async describe() {
-    return { name: basename(this.root), root: this.root, main: this.main, files: await listFiles(this.root) };
+    const files = await listFiles(this.root);
+    const directory = this.main ? dirname(this.main) : '.';
+    const hasProjectConfig = files.some(file => dirname(file.path) === directory && latexmkConfig.test(basename(file.path)));
+    const defaultEngine = hasProjectConfig ? 'project' : 'pdf';
+    return { name: basename(this.root), root: this.root, main: this.main, files, defaultEngine };
   }
 
   async resolveFile(file, cwd = this.root) {

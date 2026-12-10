@@ -386,7 +386,7 @@ async function activate(next) {
   folders.clear();
   project = next;
   rootFile = next.main;
-  engine = 'pdf';
+  engine = next.defaultEngine;
   buildOnSave = true;
   ui.name.textContent = next.name;
   updateRoot();
