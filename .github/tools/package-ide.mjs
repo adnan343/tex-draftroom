@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, normalize, resolve } from 'node:path';
 
 const [platform, arch, variant] = process.argv.slice(2);
 assert.equal(process.platform, platform);
@@ -50,14 +50,15 @@ const runtime = execFileSync(executable, ['-p', 'JSON.stringify([process.platfor
 assert.deepEqual(JSON.parse(runtime), [platform, arch, devDependencies.electron]);
 
 const asar = join(resources, 'app.asar');
-assert.equal(JSON.parse(extractFile(asar, 'package.json')).version, version);
+const readPackaged = file => extractFile(asar, normalize(file));
+assert.equal(JSON.parse(readPackaged('package.json')).version, version);
 for (const file of ['desktop/workspace.mjs', 'desktop/main.mjs', 'desktop/preload.cjs', 'dist/index.html']) {
-  assert.deepEqual(extractFile(asar, file), readFileSync(file), file);
+  assert.deepEqual(readPackaged(file), readFileSync(file), file);
 }
-const renderer = extractFile(asar, 'dist/index.html').toString();
+const renderer = readPackaged('dist/index.html').toString();
 assert(!renderer.includes('/src/app.js'));
 for (const entry of renderer.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)) {
-  assert.deepEqual(extractFile(asar, 'dist/' + entry[1]), readFileSync('dist/' + entry[1]));
+  assert.deepEqual(readPackaged('dist/' + entry[1]), readFileSync('dist/' + entry[1]));
 }
 assert(listPackage(asar).some(file => /dist[\\/]assets[\\/]pdf\.worker-.*\.mjs$/.test(file)));
 
