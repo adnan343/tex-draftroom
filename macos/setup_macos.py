@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install and configure TeXSwitchback on macOS."""
+"""Install and configure TeX Draftroom on macOS."""
 
 import argparse
 import hashlib

@@ -1,41 +1,41 @@
-# TeXSwitchback
+# TeX Draftroom
 
-Local LaTeX on **Linux, Windows, and macOS** with **Zed** and **full TeX Live 2026**. Save to rebuild the PDF, then use SyncTeX to jump between the source and the rendered document. The installers configure **Okular** on Linux, **SumatraPDF** on Windows, and **Skim** on macOS.
+Write and compile LaTeX locally on **Linux, Windows, and macOS** with **Zed** and **full TeX Live 2026**. Save to rebuild the PDF, then use SyncTeX to jump between the source and the rendered document. The installers configure **Okular** on Linux, **SumatraPDF** on Windows, and **Skim** on macOS.
 
 ## Quick start
 
 ### Linux
 
-Download `texswitchback-linux.tar.gz` from the [latest release](https://github.com/adnan343/texswitchback/releases/latest). In the download directory, extract and run the installer as your regular desktop user.
+Download `tex-draftroom-linux.tar.gz` from the [latest release](https://github.com/adnan343/tex-draftroom/releases/latest). In the download directory, extract and run the installer as your regular desktop user.
 
 ```bash
-tar -xzf texswitchback-linux.tar.gz
-cd texswitchback
+tar -xzf tex-draftroom-linux.tar.gz
+cd tex-draftroom
 ./install.sh
 ```
 
-For an integrity check, run `sha256sum texswitchback-linux.tar.gz` and compare the result with the matching entry in `SHA256SUMS` from the release.
+For an integrity check, run `sha256sum tex-draftroom-linux.tar.gz` and compare the result with the matching entry in `SHA256SUMS` from the release.
 
 ### Windows
 
-Download `texswitchback-windows.zip` from the [latest release](https://github.com/adnan343/texswitchback/releases/latest). From the download directory, run the following in PowerShell as your regular desktop user.
+Download `tex-draftroom-windows.zip` from the [latest release](https://github.com/adnan343/tex-draftroom/releases/latest). From the download directory, run the following in PowerShell as your regular desktop user.
 
 ```powershell
-Expand-Archive -LiteralPath .\texswitchback-windows.zip -DestinationPath .
-Set-Location .\texswitchback
+Expand-Archive -LiteralPath .\tex-draftroom-windows.zip -DestinationPath .
+Set-Location .\tex-draftroom
 .\install-windows.cmd
 ```
 
-For an integrity check, run `Get-FileHash .\texswitchback-windows.zip -Algorithm SHA256` before extracting and compare it with the matching entry in `SHA256SUMS` from the release. Close Zed and SumatraPDF before running the installer. If Zed or your terminal was already open during setup, start it again from the Start menu.
+For an integrity check, run `Get-FileHash .\tex-draftroom-windows.zip -Algorithm SHA256` before extracting and compare it with the matching entry in `SHA256SUMS` from the release. Close Zed and SumatraPDF before running the installer. If Zed or your terminal was already open during setup, start it again from the Start menu.
 
 ### macOS
 
-Download `texswitchback-macos.tar.gz` from the [latest release](https://github.com/adnan343/texswitchback/releases/latest). Quit Zed and Skim if they are open. From your download directory, run these commands in Terminal using your normal macOS account.
+Download `tex-draftroom-macos.tar.gz` from the [latest release](https://github.com/adnan343/tex-draftroom/releases/latest). Quit Zed and Skim if they are open. From your download directory, run these commands in Terminal using your normal macOS account.
 
 ```bash
-shasum -a 256 texswitchback-macos.tar.gz
-tar -xzf texswitchback-macos.tar.gz
-cd texswitchback
+shasum -a 256 tex-draftroom-macos.tar.gz
+tar -xzf tex-draftroom-macos.tar.gz
+cd tex-draftroom
 ./install-macos.sh
 ```
 
@@ -43,7 +43,7 @@ Compare the hash with the matching entry in `SHA256SUMS` before extracting. The 
 
 ### Install from source
 
-Clone the repository and run `./install.sh` on Linux, `.\install-windows.cmd` in Windows PowerShell, or `./install-macos.sh` on macOS. The installers download upstream tools and need an internet connection. Allow at least 6 GiB of free space on Linux or Windows and 16 GiB for a fresh MacTeX installation on macOS. Linux uses `sudo` for missing system dependencies. Windows uses WinGet to install missing desktop apps and Python for the current user. [Repository](https://github.com/adnan343/texswitchback)
+Clone the repository and run `./install.sh` on Linux, `.\install-windows.cmd` in Windows PowerShell, or `./install-macos.sh` on macOS. The installers download upstream tools and need an internet connection. Allow at least 6 GiB of free space on Linux or Windows and 16 GiB for a fresh MacTeX installation on macOS. Linux uses `sudo` for missing system dependencies. Windows uses WinGet to install missing desktop apps and Python for the current user. [Repository](https://github.com/adnan343/tex-draftroom)
 
 ## Compatibility
 
@@ -55,7 +55,7 @@ The Mac installer targets **macOS 12 (Monterey) or later** on **Apple Silicon an
 
 Release notes describe the verification performed for each installer.
 
-TeXSwitchback uses `latex-workstation` as its local data directory name so it can reuse settings and launchers from earlier versions.
+TeX Draftroom uses `latex-workstation` as its local data directory name so it can reuse settings and launchers from earlier versions.
 
 ## Editing and previewing
 

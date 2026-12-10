@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure TeXSwitchback after installing its Windows desktop apps."""
+"""Configure TeX Draftroom after installing its Windows desktop apps."""
 
 import argparse
 import ctypes
@@ -255,7 +255,7 @@ def main():
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as error:
-            raise RuntimeError("Another TeXSwitchback installation is running.") from error
+            raise RuntimeError("Another TeX Draftroom installation is running.") from error
 
         with tempfile.TemporaryDirectory(prefix="latex-setup-", dir=staging_parent) as workspace:
             staging = Path(workspace)

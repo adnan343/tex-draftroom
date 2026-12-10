@@ -1,8 +1,8 @@
 __pycache__/
 *.py[cod]
-texswitchback-linux.tar.gz
-texswitchback-macos.tar.gz
-texswitchback-windows.zip
+tex-draftroom-linux.tar.gz
+tex-draftroom-macos.tar.gz
+tex-draftroom-windows.zip
 SHA256SUMS
 
 # Build outputs for the example project
