@@ -2,40 +2,33 @@
 
 Open a LaTeX project folder, edit its source, and compile a PDF offline with the LaTeX toolchain included in the download. The app launches with **Field Notes**, an editable example with a bibliography and an included second page.
 
-## Download and launch
+## Download and install
 
-Download the archive for your operating system and CPU. The archive includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. TeX Draftroom uses its downloaded Full TeX Live installation once ready. Otherwise it can use an existing system installation or the bundled toolchain. [IDE v0.3.1 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.1)
+Choose the package for your operating system and CPU. Each installer includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. Compare the SHA-256 digest of your download with its entry in `SHA256SUMS`. [IDE v0.3.2 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.2)
 
 ### Linux x64
 
-```sh
-sha256sum tex-draftroom-ide-0.3.1-linux-x64.tar.gz
-tar -xzf tex-draftroom-ide-0.3.1-linux-x64.tar.gz
-cd "TeX Draftroom-linux-x64"
-./tex-draftroom
-```
+Run the command for your distribution from the directory containing the downloaded file.
+
+| Distribution | Command |
+| --- | --- |
+| Debian and Ubuntu | `sudo apt install ./tex-draftroom-ide-0.3.2-linux-amd64.deb` |
+| Fedora | `sudo dnf install ./tex-draftroom-ide-0.3.2-linux-x86_64.rpm` |
+| Arch Linux | `sudo pacman -U ./tex-draftroom-ide-0.3.2-linux-x86_64.pkg.tar.zst` |
+
+Launch **TeX Draftroom** from your application menu or run `tex-draftroom`.
 
 ### Windows 11 x64
 
-Extract the entire ZIP using **Extract All**, open **TeX Draftroom-win32-x64**, and launch `tex-draftroom.exe`. Keep the executable alongside its DLLs and `resources` folder. The build is unsigned.
-
-```powershell
-Get-FileHash .\tex-draftroom-ide-0.3.1-windows-x64.zip -Algorithm SHA256
-```
+Run `tex-draftroom-ide-0.3.2-windows-x64-setup.exe` and follow the installer. Setup installs for your Windows account and adds a Start menu shortcut. The installer is unsigned.
 
 ### macOS 13 or later
 
-Choose the Apple Silicon (`arm64`) archive for an Apple M-series chip, or the Intel (`x64`) archive for an Intel processor. Unzip it and open **TeX Draftroom.app**. You can move the app to **Applications**.
+Choose the Apple Silicon (`arm64`) disk image for an Apple M-series chip or the Intel (`x64`) disk image for an Intel processor. Open the `.dmg`, drag **TeX Draftroom** to **Applications**, then eject the disk image.
 
-On Apple Silicon, the bundled Biber bibliography processor requires macOS 14.2 or later.
+On Apple Silicon, the bundled Biber bibliography processor requires macOS 14.2 or later. The app uses an ad-hoc signature. If macOS asks you to approve it, verify the checksum and follow Apple’s per-app instructions. [Apple’s app-opening guide](https://support.apple.com/en-us/102445)
 
-The bundled app uses an ad-hoc signature. If macOS asks you to approve it, first verify the archive hash, then follow Apple’s per-app instructions. [Apple’s app-opening guide](https://support.apple.com/en-us/102445)
-
-```sh
-shasum -a 256 tex-draftroom-ide-0.3.1-macos-arm64.zip
-```
-
-Use the `macos-x64.zip` filename on Intel. On each platform, compare the reported hash with the corresponding line in the release’s `SHA256SUMS` file.
+Portable archives are available in the [v0.3.1 release](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.1).
 
 The bundle is based on TinyTeX and covers the included example and common article, Beamer, and IEEE projects. Projects with extra TeX packages can use Full TeX Live. Some projects also call external programs that TeX Live distributes separately. [TinyTeX package and source information](https://github.com/rstudio/tinytex-releases)
 
