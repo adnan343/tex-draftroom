@@ -12,6 +12,7 @@ cp "$(dirname "$0")/../verify-first-launch.mjs" "$checks/test/"
 mkdir -p "$output/first-launch-linux-x64"
 cp -a starter "$checks/"
 sha256sum "release/TeX Draftroom-linux-x64/resources/app.asar" | cut -d ' ' -f 1 > "$checks/app.sha256"
+sha256sum assets/tex-draftroom.png | cut -d ' ' -f 1 > "$checks/icon.sha256"
 
 verify='
   test "$(stat -c "%U:%G:%a" /opt/tex-draftroom/chrome-sandbox)" = root:root:4755
@@ -19,7 +20,7 @@ verify='
   test "$(ELECTRON_RUN_AS_NODE=1 tex-draftroom -p "process.platform + \"/\" + process.arch")" = linux/x64
   test -f /usr/share/applications/tex-draftroom.desktop
   grep -qx "Icon=tex-draftroom" /usr/share/applications/tex-draftroom.desktop
-  cmp /usr/share/icons/hicolor/512x512/apps/tex-draftroom.png /opt/tex-draftroom/resources/tex-draftroom.png
+  test "$(sha256sum /usr/share/icons/hicolor/512x512/apps/tex-draftroom.png | cut -d " " -f 1)" = "$(cat /checks/icon.sha256)"
   node /checks/test/verify-bundled-tex.mjs /opt/tex-draftroom/resources/texlive
   DRAFTROOM_TEST_CONTAINER=1 node /checks/test/verify-first-launch.mjs /usr/bin/tex-draftroom "/evidence/$3" --check-title-bar
 '

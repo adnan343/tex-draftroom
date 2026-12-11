@@ -88,4 +88,8 @@
 
 **Verified** — A packaged candidate opened over native Wayland on Fedora KDE. The title bar and window controls appeared without a second KDE title bar. The toolbar changed between light and dark, reserved space for the window controls, and compiled the sample PDF with bundled LaTeX. The Node tests and Vite build passed.
 
-**Remaining** — Build, verify, and publish all six v0.3.4 installers.
+**Installer and layout checks** — The locally built RPM contains the desktop entry and the hicolor icon. On Fedora Wayland, the Appearance and Compile controls fit inside the native caption area at the 760-pixel minimum window width.
+
+**First CI run** — Ubuntu and macOS Apple Silicon passed the first-launch and appearance checks. The Fedora container installed the RPM and reached the icon check, where the unavailable `cmp` command stopped the job. The Linux check now compares the installed icon’s SHA-256 with the source asset using the same tool as the existing app-bundle check. [Initial v0.3.4 workflow](https://github.com/adnan343/tex-draftroom/actions/runs/48788435295)
+
+**Remaining** — Rebuild, verify, and publish the six v0.3.4 installers. Confirm the published assets and their checksums.
