@@ -14,13 +14,14 @@ cp -a "$bundle/." "$tree/opt/tex-draftroom/"
 chmod -R a+rX "$tree"
 chmod 4755 "$tree/opt/tex-draftroom/chrome-sandbox"
 ln -s /opt/tex-draftroom/tex-draftroom "$tree/usr/bin/tex-draftroom"
+install -Dm644 "$bundle/resources/tex-draftroom.png" "$tree/usr/share/icons/hicolor/512x512/apps/tex-draftroom.png"
 cat > "$tree/usr/share/applications/tex-draftroom.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=TeX Draftroom
 Comment=Edit LaTeX projects and compile PDFs
 Exec=tex-draftroom
-Icon=accessories-text-editor
+Icon=tex-draftroom
 Categories=Office;Education;
 Terminal=false
 DESKTOP
@@ -66,6 +67,7 @@ cp -a "\$DRAFTROOM_INSTALL_ROOT/." "%{buildroot}/"
 /opt/tex-draftroom
 /usr/bin/tex-draftroom
 /usr/share/applications/tex-draftroom.desktop
+/usr/share/icons/hicolor/512x512/apps/tex-draftroom.png
 SPEC
 DRAFTROOM_INSTALL_ROOT="$tree" rpmbuild -bb --define "_topdir $work/rpm" "$work/tex-draftroom.spec"
 mv "$work/rpm/RPMS/x86_64/tex-draftroom-$version-1.x86_64.rpm" "$stem-linux-x86_64.rpm"

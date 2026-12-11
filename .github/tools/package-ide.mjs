@@ -25,9 +25,13 @@ async function verifyApp(location) {
     const contents = join(macApp, 'Contents');
     const plist = join(contents, 'Info.plist');
     execFileSync('codesign', ['--verify', '--deep', '--strict', '--verbose=2', macApp], { stdio: 'inherit' });
-    const binaryName = execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', plist], { encoding: 'utf8' }).trim();
+    const readPlist = key => execFileSync('plutil', ['-extract', key, 'raw', plist], { encoding: 'utf8' }).trim();
+    const binaryName = readPlist('CFBundleExecutable');
     executable = join(contents, 'MacOS', binaryName);
     resources = join(contents, 'Resources');
+    const icon = readPlist('CFBundleIconFile');
+    assert.deepEqual(readFileSync(join(resources, icon.endsWith('.icns') ? icon : icon + '.icns')),
+      readFileSync('assets/tex-draftroom.icns'));
   }
   const runtime = execFileSync(executable, ['-p', 'JSON.stringify([process.platform,process.arch,process.versions.electron])'], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 20_000
@@ -37,7 +41,8 @@ async function verifyApp(location) {
   const asar = join(resources, 'app.asar');
   const readPackaged = file => extractFile(asar, normalize(file));
   assert.equal(JSON.parse(readPackaged('package.json')).version, version);
-  for (const file of ['desktop/workspace.mjs', 'desktop/main.mjs', 'desktop/full-tex.mjs', 'desktop/preload.cjs', 'dist/index.html']) {
+  for (const file of ['desktop/workspace.mjs', 'desktop/main.mjs', 'desktop/full-tex.mjs', 'desktop/preload.cjs',
+    'assets/tex-draftroom.png', 'dist/index.html']) {
     assert.deepEqual(readPackaged(file), readFileSync(file), file);
   }
   const renderer = readPackaged('dist/index.html').toString();
@@ -60,14 +65,33 @@ function run(command, args, options) {
 
 function verifyFirstLaunch(executable) {
   const smoke = fileURLToPath(new URL('./verify-first-launch.mjs', import.meta.url));
-  run(process.execPath, [smoke, executable, resolve('release', 'first-launch-' + variant)]);
+  run(process.execPath, [smoke, executable, resolve('release', 'first-launch-' + variant), '--check-title-bar']);
+}
+
+function verifyWindowsIcon(executable) {
+  run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName System.Drawing
+    $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($env:DRAFTROOM_TEST_EXE)
+    if (!$icon) { throw 'Executable icon missing' }
+    $bitmap = $icon.ToBitmap()
+    try {
+      $color = $bitmap.GetPixel([int]($bitmap.Width / 2), [int]($bitmap.Height / 4))
+      if ([Math]::Abs($color.R - 40) -gt 5 -or [Math]::Abs($color.G - 71) -gt 5 -or
+          [Math]::Abs($color.B - 53) -gt 5) { throw "TeX Draftroom icon missing in $env:DRAFTROOM_TEST_EXE" }
+    } finally {
+      $bitmap.Dispose()
+      $icon.Dispose()
+    }
+  `], { env: { ...process.env, DRAFTROOM_TEST_EXE: executable } });
 }
 
 async function packageWindows(location, output) {
   const programs = process.env['ProgramFiles(x86)'] || process.env.ProgramFiles;
   const makensis = join(programs, 'NSIS', 'makensis.exe');
   run(makensis, ['/V2', '/DAPP_DIR=' + location, '/DOUTPUT=' + output,
-    '/DVERSION=' + version, script('windows.nsi')]);
+    '/DVERSION=' + version, '/DAPP_ICON=' + resolve('assets/tex-draftroom.ico'), script('windows.nsi')]);
+  verifyWindowsIcon(output);
 
   const temp = await mkdtemp(join(tmpdir(), 'draftroom-install-'));
   try {
@@ -75,7 +99,9 @@ async function packageWindows(location, output) {
     run(output, ['/S', '/D=' + temp], {
       argv0: '"' + output + '"', windowsVerbatimArguments: true, timeout: 300_000
     });
-    verifyFirstLaunch(await verifyApp(join(temp, 'app')));
+    const installed = await verifyApp(join(temp, 'app'));
+    verifyWindowsIcon(installed);
+    verifyFirstLaunch(installed);
     const uninstaller = join(temp, 'Uninstall.exe');
     run(uninstaller, ['/S', '_?=' + temp], {
       argv0: '"' + uninstaller + '"', windowsVerbatimArguments: true, timeout: 120_000

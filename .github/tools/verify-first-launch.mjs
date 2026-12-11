@@ -6,8 +6,10 @@ import { homedir, tmpdir, type, release } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const [application, evidence] = process.argv.slice(2).map(path => resolve(path));
-assert(application && evidence, 'Pass the installed executable and evidence directory.');
+const [executable, outputDirectory, chromeCheck] = process.argv.slice(2);
+assert(executable && outputDirectory, 'Pass the installed executable and evidence directory.');
+const application = resolve(executable);
+const evidence = resolve(outputDirectory);
 const linux = process.platform === 'linux';
 const windows = process.platform === 'win32';
 const windowsRoot = process.env.SystemDrive || 'C:';
@@ -157,11 +159,61 @@ try {
   await assert.rejects(access(join(profile, 'managed-texlive')), { code: 'ENOENT' });
   await copyFile(pdfFile, join(evidence, 'Field Notes.pdf'));
 
+  let titleBar;
+  if (chromeCheck === '--check-title-bar') {
+    const evaluate = async expression => {
+      const response = await devTools(socket, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      assert(!response.exceptionDetails, JSON.stringify(response.exceptionDetails));
+      return response.result.value;
+    };
+    const appearance = await evaluate('draftroom.appearance()');
+    const measureToolbar = `(() => {
+      const toolbar = document.querySelector('.topbar');
+      const compile = document.querySelector('#compile');
+      const style = getComputedStyle(toolbar);
+      const overlay = navigator.windowControlsOverlay;
+      return {
+        platform: document.documentElement.dataset.platform,
+        background: style.backgroundColor,
+        drag: style.getPropertyValue('app-region'),
+        compileDrag: getComputedStyle(compile).getPropertyValue('app-region'),
+        overlay: overlay?.visible,
+        toolbarHeight: toolbar.offsetHeight,
+        toolbarLeft: document.querySelector('.identity').getBoundingClientRect().left,
+        overlayArea: overlay?.getTitlebarAreaRect().toJSON(),
+        compileRight: compile.getBoundingClientRect().right,
+        width: window.innerWidth
+      };
+    })()`;
+    titleBar = {};
+    for (const [theme, background] of [['light', 'rgb(250, 249, 245)'], ['dark', 'rgb(29, 36, 32)']]) {
+      await evaluate('draftroom.setAppearance(' + JSON.stringify(theme) + ')');
+      const bar = await until(async () => {
+        const value = await evaluate(measureToolbar);
+        return value.background === background && value;
+      }, 'the ' + theme + ' title bar');
+      assert.equal(bar.platform, process.platform);
+      assert.equal(bar.drag, 'drag');
+      assert.equal(bar.compileDrag, 'no-drag');
+      if (process.platform === 'darwin') {
+        assert(bar.toolbarLeft >= 76, 'The toolbar must leave room for the macOS window controls.');
+      } else {
+        assert(bar.overlay, 'The native caption buttons must be visible.');
+        assert.equal(bar.overlayArea.height, bar.toolbarHeight);
+        assert(bar.overlayArea.width < bar.width, 'The caption buttons must reserve space.');
+        assert(bar.toolbarLeft >= bar.overlayArea.left && bar.compileRight <= bar.overlayArea.right,
+          'The toolbar must fit inside the window controls overlay.');
+      }
+      titleBar[theme] = bar;
+    }
+    await evaluate('draftroom.setAppearance(' + JSON.stringify(appearance) + ')');
+  }
+
   const result = {
     platform: process.platform, architecture: process.arch, kernel: type() + ' ' + release(),
     previewPages: 2, source: 'bundled', syncTeX: true, firstLaunch: true,
     systemTeX: false, downloadedFullTeX: false, electronSandbox: !container,
-    desktop: current
+    desktop: current, titleBar
   };
   console.log('PASS:', JSON.stringify(result));
   await writeFile(join(evidence, 'result.json'), JSON.stringify(result, null, 2) + '\n');

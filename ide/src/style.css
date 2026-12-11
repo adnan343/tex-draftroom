@@ -91,7 +91,20 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 [hidden] { display: none !important; }
 #app { height: 100dvh; display: grid; grid-template-rows: 64px minmax(0, 1fr) 34px; overflow: hidden; }
 .topbar, .statusbar { display: flex; align-items: center; background: var(--surface); z-index: 1; }
-.topbar { padding: 0 19px 0 21px; gap: 23px; border-bottom: 1px solid var(--line); }
+.topbar {
+  --toolbar-start: 21px;
+  --toolbar-end: 19px;
+  padding: 0 var(--toolbar-end) 0 var(--toolbar-start);
+  gap: 23px;
+  border-bottom: 1px solid var(--line);
+}
+:root[data-platform] .topbar { app-region: drag; }
+:root[data-platform] .topbar :is(button, [popover]) { app-region: no-drag; }
+:root[data-platform="darwin"] .topbar { padding-left: calc(var(--toolbar-start) + 76px); }
+:root:is([data-platform="win32"], [data-platform="linux"]) .topbar {
+  padding-left: calc(var(--toolbar-start) + env(titlebar-area-x, 0px));
+  padding-right: calc(var(--toolbar-end) + 100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%));
+}
 .identity { display: flex; align-items: center; gap: 10px; flex: 0 0 calc(var(--side-width) - 22px); user-select: none; }
 .brand-mark { display: grid; width: 35px; height: 35px; place-items: center; border-radius: 8px; color: var(--on-green); background: var(--green); }
 .brand-mark span { font-family: Georgia, serif; font-weight: 700; font-size: 16px; letter-spacing: -.6px; padding-bottom: 1px; }
@@ -276,8 +289,10 @@ body.is-resizing { cursor: col-resize; user-select: none; }
 }
 @media (max-width: 850px) {
   :root { --side-width: 162px; }
-  .topbar { padding-inline: 12px; gap: 8px; }
+  .topbar { --toolbar-start: 12px; --toolbar-end: 12px; gap: 8px; }
   .identity { flex-basis: auto; margin-right: 6px; }
+  :root[data-platform] .project-actions .button { width: 35px; padding: 0; }
+  :root[data-platform] .project-actions .button > span:not(.icon) { display: none; }
   .editor-header { padding-inline: 3px; }
   .preview-header h2 > :last-child { display: none; }
   .preview-header h2 { font-size: 0; }
@@ -298,7 +313,7 @@ body.is-resizing { cursor: col-resize; user-select: none; }
   .preview-header h2 { font-size: 11px; }
 }
 @media (max-width: 420px) {
-  .topbar { gap: 4px; padding-inline: 8px; }
+  .topbar { --toolbar-start: 8px; --toolbar-end: 8px; gap: 4px; }
   .identity { gap: 6px; margin-right: 3px; }
   .brand-name { font-size: 17px; }
   .project-actions .button, .compile-actions .icon-button { width: 28px; }

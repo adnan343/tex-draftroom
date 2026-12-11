@@ -81,3 +81,11 @@
 **Published RPM check** — Downloaded the v0.3.3 RPM from the public release, verified its SHA-256, and extracted it into the workspace. On the affected Fedora 45 KDE session, its executable mapped the TeX Draftroom window over native Wayland with a fresh profile and no graphics overrides. On first launch it compiled the two-page **Field Notes** PDF. The page count and text on both pages were checked independently. The local test used the extracted files and made no system package changes.
 
 **Remaining** — The release and verification are complete.
+
+## Milestone 10 · TeX Draftroom icon and themed title bar
+
+**Changed** — The app’s green TeX mark is registered with the Linux desktop, embedded in the Windows app and Setup, and included in the macOS app bundle. The top toolbar is also the draggable title bar. Its colors follow the appearance setting, with room for the native window controls and for the editor actions at the minimum window width.
+
+**Verified** — A packaged candidate opened over native Wayland on Fedora KDE. The title bar and window controls appeared without a second KDE title bar. The toolbar changed between light and dark, reserved space for the window controls, and compiled the sample PDF with bundled LaTeX. The Node tests and Vite build passed.
+
+**Remaining** — Build, verify, and publish all six v0.3.4 installers.

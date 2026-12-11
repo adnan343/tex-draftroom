@@ -13,6 +13,8 @@ VIAddVersionKey "FileDescription" "TeX Draftroom Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 
 !define MUI_ABORTWARNING
+!define MUI_ICON "${APP_ICON}"
+!define MUI_UNICON "${APP_ICON}"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES

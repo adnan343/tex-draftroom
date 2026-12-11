@@ -18,8 +18,10 @@ verify='
   test "$(sha256sum /opt/tex-draftroom/resources/app.asar | cut -d " " -f 1)" = "$(cat /checks/app.sha256)"
   test "$(ELECTRON_RUN_AS_NODE=1 tex-draftroom -p "process.platform + \"/\" + process.arch")" = linux/x64
   test -f /usr/share/applications/tex-draftroom.desktop
+  grep -qx "Icon=tex-draftroom" /usr/share/applications/tex-draftroom.desktop
+  cmp /usr/share/icons/hicolor/512x512/apps/tex-draftroom.png /opt/tex-draftroom/resources/tex-draftroom.png
   node /checks/test/verify-bundled-tex.mjs /opt/tex-draftroom/resources/texlive
-  DRAFTROOM_TEST_CONTAINER=1 node /checks/test/verify-first-launch.mjs /usr/bin/tex-draftroom "/evidence/$3"
+  DRAFTROOM_TEST_CONTAINER=1 node /checks/test/verify-first-launch.mjs /usr/bin/tex-draftroom "/evidence/$3" --check-title-bar
 '
 stem="/installers/tex-draftroom-ide-$version"
 mounts=(

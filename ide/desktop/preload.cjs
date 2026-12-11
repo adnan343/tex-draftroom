@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const invoke = (name, ...args) => ipcRenderer.invoke('draftroom:' + name, ...args);
 contextBridge.exposeInMainWorld('draftroom', {
+  platform: process.platform,
   example: () => invoke('example'),
   open: () => invoke('open'),
   newProject: name => invoke('new', name),

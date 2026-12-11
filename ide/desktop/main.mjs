@@ -9,6 +9,7 @@ import { FullTexInstaller } from './full-tex.mjs';
 const base = dirname(dirname(fileURLToPath(import.meta.url)));
 const assets = join(base, 'dist');
 const appURL = 'draftroom://app/';
+const mac = process.platform === 'darwin';
 const mime = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
   ['.mjs', 'text/javascript; charset=utf-8'], ['.css', 'text/css; charset=utf-8'],
@@ -100,6 +101,14 @@ async function setTheme(source) {
 
 function windowBackground() {
   return nativeTheme.shouldUseDarkColors ? '#1d2420' : '#faf9f5';
+}
+
+function titleBarOverlay() {
+  return {
+    height: 64,
+    color: windowBackground(),
+    symbolColor: nativeTheme.shouldUseDarkColors ? '#e7ede6' : '#252e28'
+  };
 }
 
 async function activate(folder, buildOnOpen = false) {
@@ -225,6 +234,9 @@ function openWindow() {
   window = new BrowserWindow({
     title: 'TeX Draftroom', width: 1440, height: 960, minWidth: 760, minHeight: 550,
     backgroundColor: windowBackground(), show: showOnCreate, autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    ...(mac ? { trafficLightPosition: { x: 18, y: 25 } } : { titleBarOverlay: titleBarOverlay() }),
+    ...(showOnCreate && { icon: join(base, 'assets', 'tex-draftroom.png') }),
     webPreferences: {
       preload: join(base, 'desktop', 'preload.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false
@@ -253,7 +265,11 @@ app.whenReady().then(async () => {
       if (window && !window.isDestroyed()) window.webContents.send('draftroom:full-tex-state', state);
     }
   });
-  nativeTheme.on('updated', () => window?.setBackgroundColor(windowBackground()));
+  nativeTheme.on('updated', () => {
+    if (!window) return;
+    window.setBackgroundColor(windowBackground());
+    if (!mac) window.setTitleBarOverlay(titleBarOverlay());
+  });
   protocol.handle('draftroom', async request => {
     try {
       const url = new URL(request.url);

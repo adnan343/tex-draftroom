@@ -7,6 +7,7 @@ import { icon, mountIcons } from './icons.js';
 import { Preview } from './preview.js';
 
 const api = window.draftroom;
+if (api) document.documentElement.dataset.platform = api.platform;
 const $ = id => document.getElementById(id);
 const ui = {
   workspace: $('workspace'), name: $('project-name'), root: $('root-label'),

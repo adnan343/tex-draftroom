@@ -44,6 +44,7 @@ export async function packageIde(platform = process.platform, arch = process.arc
     throw new Error('Build the bundled app on a native ' + platform + ' ' + arch + ' runner.');
   }
   const texlive = await stageBundledTex();
+  const icon = fileURLToPath(new URL('../assets/tex-draftroom', import.meta.url));
   const locations = await packager({
     dir: '.',
     out: 'release',
@@ -51,7 +52,9 @@ export async function packageIde(platform = process.platform, arch = process.arc
     arch,
     overwrite: true,
     executableName: 'tex-draftroom',
-    extraResource: [fileURLToPath(new URL('../../LICENSE', import.meta.url))],
+    icon,
+    extraResource: [fileURLToPath(new URL('../../LICENSE', import.meta.url)),
+      ...(platform === 'linux' ? [icon + '.png'] : [])],
     afterCopyExtraResources: platform === 'darwin' ? [] : [({ buildPath }) =>
       cp(texlive, join(buildPath, 'resources', 'texlive'), { recursive: true, verbatimSymlinks: true })
     ],
@@ -63,6 +66,7 @@ export async function packageIde(platform = process.platform, arch = process.arc
     }),
     ignore: [
       /^\/(node_modules|release|test|examples|src|\.taste-skill)(\/|$)/,
+      /^\/assets\/tex-draftroom\.(ico|icns)$/,
       /^\/pnpm-(lock\.yaml|workspace\.yaml)$/,
       /^\/(index\.html|vite\.config\.js|desktop\/(?:package|stage-tex)\.mjs)$/
     ]
