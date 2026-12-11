@@ -1,18 +1,15 @@
 __pycache__/
 *.py[cod]
-tex-draftroom-linux.tar.gz
-tex-draftroom-macos.tar.gz
-tex-draftroom-windows.zip
 SHA256SUMS
 /ide/node_modules/
 /ide/dist/
 /ide/release/
 
 # Build outputs for the example project
-/examples/**/*.aux
-/examples/**/*.fdb_latexmk
-/examples/**/*.fls
-/examples/**/*.log
-/examples/**/*.out
-/examples/**/*.pdf
-/examples/**/*.synctex*
+/ide/examples/**/*.aux
+/ide/examples/**/*.fdb_latexmk
+/ide/examples/**/*.fls
+/ide/examples/**/*.log
+/ide/examples/**/*.out
+/ide/examples/**/*.pdf
+/ide/examples/**/*.synctex*

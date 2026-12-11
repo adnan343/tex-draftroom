@@ -1,37 +1,22 @@
-# Contributing
+# Contributing to TeX Draftroom
 
-For an installation or navigation bug, include the operating system and version, CPU architecture, editor and PDF viewer versions, the installer command you ran, and the relevant error output. Use a small example project or a snippet that reproduces the problem. Review logs for private filenames or project data before posting.
+For a bug report, include the IDE version, operating system and CPU architecture, LaTeX engine, and the relevant build output. A small example project helps others reproduce the issue. Review logs before posting them so they contain no private project data.
 
 ## Check a change locally
 
-Run from the repository root:
+From the repository root, run:
 
-```bash
-bash -n install.sh
-python3 -m py_compile setup.py bin/latex-jump-to-pdf
-./install.sh --help
+```sh
+cd ide
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run build
 ```
 
-With native Zed, Texlab, Okular, and a working TeX installation, use a temporary configuration to run the bundled smoke test:
+Run `pnpm start` to open the IDE from source. For a change to compiling, previewing, or source navigation, build **Field Notes** and exercise build-on-save, **Jump to PDF**, and clicking the preview to return to the source. Use a disposable copy of the project when editing it. [Source requirements](ide/README.md#run-from-source)
 
-```bash
-test_profile="$(mktemp -d)"
-XDG_CONFIG_HOME="$test_profile/config" \
-XDG_DATA_HOME="$test_profile/data" \
-XDG_CACHE_HOME="$test_profile/cache" \
-./install.sh --configure-only --editor zed
-```
+## Check installers
 
-For editor changes, try the [two-page example](examples/two-page) and verify build-on-save, Ctrl+Alt+J, and the viewer’s inverse-search gesture. For system dependency changes, record the distro and version used for verification.
+Package the IDE natively for the target operating system and CPU. The package workflow tests the installed or mounted payload on Linux, Windows, and macOS. It verifies the bundled TeX toolchain and compiles **Field Notes** from the first graphical launch with a new profile.
 
-For VS Code, install LaTeX Workshop in the test profile, then run the same configuration check with `--editor vscode` or `-Editor vscode` on Windows. Open the PDF using LaTeX Workshop and verify a double-click returns to the included source file.
-
-Keep the installer independent of machine-specific paths. Use upstream sources for software downloads and keep private documents, caches, and build outputs out of commits.
-
-## Check Windows changes
-
-From a Windows checkout, run `py -3 -m py_compile setup.py windows/setup_windows.py bin/latex-jump-to-pdf` and `.\install-windows.cmd -Help`. With the required tools already installed, use `.\install-windows.cmd -ConfigureOnly` from a disposable Windows user profile. Verify build-on-save, Ctrl+Alt+J to SumatraPDF, and double-click to Zed.
-
-## Check macOS changes
-
-Run `bash -n install-macos.sh`, `python3 -m py_compile setup.py macos/setup_macos.py bin/latex-jump-to-pdf`, and `./install-macos.sh --help`. With native tools already installed, run `./install-macos.sh --configure-only` in a disposable macOS account. Open the two-page example in Zed and verify build-on-save, Command+Option+J to Skim, and Shift+Command-click back to the included source in Zed.
+Push a branch named `verify/ide-v<VERSION>-package` to run the source build and installer checks, using the version in `ide/package.json`. Use the **Verify the installed TeX Draftroom first launch** workflow to check already published installers. Build logs, PDFs, and local caches belong outside source commits.

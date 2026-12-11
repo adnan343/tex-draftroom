@@ -40,7 +40,7 @@ The download typically adds about 1.5–2 GiB and uses several GiB of disk space
 
 ## Run from source
 
-Install Node.js 22.13 or later, pnpm, and a TeX distribution with `latexmk` and `synctex`. The IDE can use TeX installed by the [setup packages](../README.md#quick-start), by MacTeX, or through your system's TeX Live installation. It checks its bundled installer locations and your `PATH` when looking for TeX.
+Install Node.js 22.13 or later, pnpm, and a TeX distribution with `latexmk` and `synctex`. Source runs use an existing LaTeX installation, such as TeX Live or MacTeX. Make sure `latexmk` and `synctex` are available on your `PATH`.
 
 From the repository root, run these commands:
 
@@ -69,6 +69,8 @@ The first launch may download Electron. Once installed, editing, PDF rendering, 
 | Compile | Ctrl+Enter | Command+Enter |
 | Jump to PDF | Ctrl+Alt+J | Command+Option+J |
 | Find in source | Ctrl+F | Command+F |
+
+The [two-page example](examples/two-page) is a small project for testing the editor, build-on-save, and SyncTeX. Open its folder and compile `main.tex`.
 
 ## Package and test
 

@@ -49,3 +49,11 @@
 **Verified** — The DEB on Ubuntu 24.04, RPM on Fedora 44, pacman package on Arch, Setup EXE on Windows Server 2025, and both macOS 15 DMGs passed. Each target started with no system TeX and a new IDE profile. The IDE opened **Field Notes**, selected bundled LaTeX, and automatically generated and rendered a two-page PDF with SyncTeX. I separately checked all six output files for their page count and sample text. Fedora and Arch used clean containers with the test-only `--no-sandbox` flag. Ubuntu used a fresh hosted VM with the default sandbox settings.
 
 **Remaining** — First-launch verification is complete for the six targets above.
+
+## Milestone 7 · Standalone IDE repository
+
+**Changed** — Removed the tracked external editor setup scripts and rewrote the project and contribution guides for the desktop IDE. Moved the original two-page example into `ide/examples` without changing its contents. Kept the IDE, bundled TeX, installers, tests, license, and historical GitHub releases. The packaging workflow now has a build-only verification branch and runs first-launch smoke tests on freshly built installers.
+
+**Verified** — The Node tests, Vite production build, documentation link checks, workflow and script syntax checks, and `git diff --check` passed. The moved example compiled and SyncTeX jumped to the included file on page two. The IDE still discovers existing system TeX and previously installed toolchains.
+
+**Remaining** — Verify the clean GitHub checkout by packaging and launching all six installers. Update the repository description, topics, and default download to point to the standalone IDE.

@@ -47,6 +47,7 @@ async function verifyApp(location) {
   }
   assert(listPackage(asar).some(file => /dist[\\/]assets[\\/]pdf\.worker-.*\.mjs$/.test(file)));
   execFileSync(process.execPath, ['test/verify-bundled-tex.mjs', join(resources, 'texlive')], { stdio: 'inherit' });
+  return executable;
 }
 
 function script(file) {
@@ -55,6 +56,11 @@ function script(file) {
 
 function run(command, args, options) {
   execFileSync(command, args, { stdio: 'inherit', ...options });
+}
+
+function verifyFirstLaunch(executable) {
+  const smoke = fileURLToPath(new URL('./verify-first-launch.mjs', import.meta.url));
+  run(process.execPath, [smoke, executable, resolve('release', 'first-launch-' + variant)]);
 }
 
 async function packageWindows(location, output) {
@@ -69,7 +75,7 @@ async function packageWindows(location, output) {
     run(output, ['/S', '/D=' + temp], {
       argv0: '"' + output + '"', windowsVerbatimArguments: true, timeout: 300_000
     });
-    await verifyApp(join(temp, 'app'));
+    verifyFirstLaunch(await verifyApp(join(temp, 'app')));
     const uninstaller = join(temp, 'Uninstall.exe');
     run(uninstaller, ['/S', '_?=' + temp], {
       argv0: '"' + uninstaller + '"', windowsVerbatimArguments: true, timeout: 120_000
@@ -97,7 +103,10 @@ async function packageMac(location, output) {
     run('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', mount, output]);
     try {
       assert.equal(await readlink(join(mount, 'Applications')), '/Applications');
-      await verifyApp(mount);
+      const installed = join(temp, 'Applications');
+      await mkdir(installed);
+      run('ditto', [join(mount, app), join(installed, app)]);
+      verifyFirstLaunch(await verifyApp(installed));
     } finally {
       run('hdiutil', ['detach', mount]);
     }

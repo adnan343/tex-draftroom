@@ -1,7 +1,7 @@
 name: Build and publish TeX Draftroom IDE
 on:
   push:
-    branches: ['release/ide-v*-build']
+    branches: ['release/ide-v*-build', 'verify/ide-v*-package']
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
         run: |
           version=$(node -p "require('./ide/package.json').version")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$GITHUB_REF_NAME" = "release/ide-v$version-build"
+          [[ "$GITHUB_REF_NAME" == "release/ide-v$version-build" || "$GITHUB_REF_NAME" == "verify/ide-v$version-package" ]]
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
   package:
@@ -77,8 +77,16 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: first-launch-source-${{ matrix.variant }}
+          path: ide/release/first-launch-${{ matrix.variant }}/
+          if-no-files-found: ignore
+          retention-days: 14
 
   publish:
+    if: startsWith(github.ref, 'refs/heads/release/')
     name: Verify and publish the release
     needs: [release, package]
     runs-on: ubuntu-24.04
@@ -141,5 +149,5 @@ jobs:
           PY
       - name: Publish
         run: |
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,tagName

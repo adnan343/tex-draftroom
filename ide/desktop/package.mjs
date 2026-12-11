@@ -62,7 +62,7 @@ export async function packageIde(platform = process.platform, arch = process.arc
       }
     }),
     ignore: [
-      /^\/(node_modules|release|test|src|\.taste-skill)(\/|$)/,
+      /^\/(node_modules|release|test|examples|src|\.taste-skill)(\/|$)/,
       /^\/pnpm-(lock\.yaml|workspace\.yaml)$/,
       /^\/(index\.html|vite\.config\.js|desktop\/(?:package|stage-tex)\.mjs)$/
     ]
