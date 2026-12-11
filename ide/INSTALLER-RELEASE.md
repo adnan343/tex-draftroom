@@ -41,3 +41,11 @@
 **Verified** — The workflow YAML parses with six targets and the smoke test passes a Node syntax check. The matrix covers Ubuntu, clean Fedora and Arch containers, Windows Server 2025, and macOS 15 on Intel and Apple Silicon.
 
 **Remaining** — Run `verify/ide-v0.3.2-first-launch` on GitHub Actions and record the observed first-launch results. This is a verification workflow for the public release.
+
+## Milestone 6 · First-launch results
+
+**Changed** — Tested the six published v0.3.2 downloads in a separate workflow and collected the generated PDF and desktop state from each target. [First-launch workflow and artifacts](https://github.com/adnan343/tex-draftroom/actions/runs/48742209600)
+
+**Verified** — The DEB on Ubuntu 24.04, RPM on Fedora 44, pacman package on Arch, Setup EXE on Windows Server 2025, and both macOS 15 DMGs passed. Each target started with no system TeX and a new IDE profile. The IDE opened **Field Notes**, selected bundled LaTeX, and automatically generated and rendered a two-page PDF with SyncTeX. I separately checked all six output files for their page count and sample text. Fedora and Arch used clean containers with the test-only `--no-sandbox` flag. Ubuntu used a fresh hosted VM with the default sandbox settings.
+
+**Remaining** — First-launch verification is complete for the six targets above.
