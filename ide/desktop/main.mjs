@@ -220,9 +220,11 @@ function registerActions() {
 }
 
 function openWindow() {
+  // Wayland can withhold the first paint notification while the window is hidden.
+  const showOnCreate = process.platform === 'linux';
   window = new BrowserWindow({
     title: 'TeX Draftroom', width: 1440, height: 960, minWidth: 760, minHeight: 550,
-    backgroundColor: windowBackground(), show: false, autoHideMenuBar: true,
+    backgroundColor: windowBackground(), show: showOnCreate, autoHideMenuBar: true,
     webPreferences: {
       preload: join(base, 'desktop', 'preload.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false
@@ -237,7 +239,7 @@ function openWindow() {
     });
     if (answer === 1) event.preventDefault();
   });
-  window.once('ready-to-show', () => window.show());
+  if (!showOnCreate) window.once('ready-to-show', () => window.show());
   window.on('closed', () => { window = null; });
   window.loadURL(appURL + 'index.html');
 }

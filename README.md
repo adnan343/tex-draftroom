@@ -4,18 +4,18 @@ TeX Draftroom is a standalone desktop LaTeX IDE with a project browser, a source
 
 ## Download the desktop IDE
 
-**IDE v0.3.2** is available as a desktop installer.
+**IDE v0.3.3** is available as a desktop installer.
 
 | Platform | Download |
 | --- | --- |
-| Debian and Ubuntu, x64 | [DEB](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.2/tex-draftroom-ide-0.3.2-linux-amd64.deb) |
-| Fedora, x64 | [RPM](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.2/tex-draftroom-ide-0.3.2-linux-x86_64.rpm) |
-| Arch Linux, x64 | [pacman package](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.2/tex-draftroom-ide-0.3.2-linux-x86_64.pkg.tar.zst) |
-| Windows 11, x64 | [Setup EXE](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.2/tex-draftroom-ide-0.3.2-windows-x64-setup.exe) |
-| macOS 13 or later, Apple Silicon | [Apple Silicon DMG](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.2/tex-draftroom-ide-0.3.2-macos-arm64.dmg) |
-| macOS 13 or later, Intel | [Intel DMG](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.2/tex-draftroom-ide-0.3.2-macos-x64.dmg) |
+| Debian and Ubuntu, x64 | [DEB](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.3/tex-draftroom-ide-0.3.3-linux-amd64.deb) |
+| Fedora, x64 | [RPM](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.3/tex-draftroom-ide-0.3.3-linux-x86_64.rpm) |
+| Arch Linux, x64 | [pacman package](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.3/tex-draftroom-ide-0.3.3-linux-x86_64.pkg.tar.zst) |
+| Windows 11, x64 | [Setup EXE](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.3/tex-draftroom-ide-0.3.3-windows-x64-setup.exe) |
+| macOS 13 or later, Apple Silicon | [Apple Silicon DMG](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.3/tex-draftroom-ide-0.3.3-macos-arm64.dmg) |
+| macOS 13 or later, Intel | [Intel DMG](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.3/tex-draftroom-ide-0.3.3-macos-x64.dmg) |
 
-Install and launch TeX Draftroom. The editable **Field Notes** example opens and compiles on first launch, including on a computer with no separate TeX installation. [Installation instructions](ide/README.md#download-and-install) · [Release notes and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.2)
+Install and launch TeX Draftroom. The editable **Field Notes** example opens and compiles on first launch, including on a computer with no separate TeX installation. [Installation instructions](ide/README.md#download-and-install) · [Release notes and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.3)
 
 On first launch, the IDE offers to download Full TeX Live if it cannot find a full installation. You can also start the download later from **Build settings**. The bundled LaTeX remains available for builds during the download.
 

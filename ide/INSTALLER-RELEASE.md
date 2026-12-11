@@ -67,3 +67,11 @@
 **Verified** — A clean checkout of commit `15aa6f3` built all six installer formats. The DEB, RPM, and pacman packages passed in Ubuntu, Fedora, and Arch containers. Windows Setup passed on Windows Server 2025, and both copied DMG apps passed on macOS 15. Each opened the editor with a new profile, used bundled LaTeX, and compiled and rendered **Field Notes** with SyncTeX. All six generated PDFs were checked again for page count and sample text. Linux container checks use a test-only Electron sandbox override. [Workflow and generated PDFs](https://github.com/adnan343/tex-draftroom/actions/runs/48749630232)
 
 **Remaining** — The standalone repository cleanup and end-to-end checks are complete.
+
+## Milestone 9 · Fedora Wayland startup fix for v0.3.3
+
+**Changed** — The Linux window opens when created. The window's theme background covers the initial load, and Linux startup no longer waits for Electron's first-paint event. Added a documented XWayland launch command for graphics troubleshooting.
+
+**Verified** — On Fedora 45 KDE, RPM verification found no package changes. KDE listed no windows for the two affected processes. The NVIDIA kernel module was version 620.73.04 and its userspace library reported 620.85. With isolated profiles, the existing RPM compiled a PDF under XWayland with software rendering. The patched packaged app opened on the native Wayland session and compiled a PDF with the existing graphics configuration.
+
+**Remaining** — Build and verify the v0.3.3 installers and publish the patched release.
