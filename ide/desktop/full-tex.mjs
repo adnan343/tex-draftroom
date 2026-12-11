@@ -1,11 +1,19 @@
 import { spawn } from 'node:child_process';
 import { constants, writeFileSync } from 'node:fs';
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { portableTexEnvironment, texPlatform } from './workspace.mjs';
 
-const repository = 'https://ctan.math.illinois.edu/systems/texlive/tlnet';
+const repositoryPath = '/systems/texlive/tlnet';
+const repositoryCheck = '/tlpkg/texlive.tlpdb.sha512';
+const redirector = 'https://mirror.ctan.org' + repositoryPath;
+const fallbackMirrors = [
+  'https://sg.mirrors.cicku.me/ctan' + repositoryPath,
+  'https://mirrors.sukhala.in/ctan' + repositoryPath,
+  'https://ctan.math.illinois.edu' + repositoryPath
+];
 const archive = 'https://www.texlive.info/tlnet-archive/2026/12/10/tlnet';
 const seedMarker = '.draftroom-bootstrap';
 const managerMarker = '.draftroom-tlmgr-pid';
@@ -31,7 +39,44 @@ async function ready(root) {
   }
 }
 
-function runManager(root, args, signal, onLine) {
+async function regionalMirror(request, signal) {
+  try {
+    const response = await request(redirector + repositoryCheck, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+    });
+    await response.body?.cancel();
+    const url = new URL(response.url);
+    if (response.ok && url.protocol === 'https:' && url.pathname.endsWith(repositoryCheck)) {
+      return url.origin + url.pathname.slice(0, -repositoryCheck.length);
+    }
+  } catch {
+    signal.throwIfAborted();
+  }
+  return null;
+}
+
+async function transferredFiles(directory) {
+  const files = await readdir(directory, { recursive: true, withFileTypes: true });
+  const entries = await Promise.all(files.filter(file => file.isFile()).map(async file => {
+    const path = join(file.parentPath, file.name);
+    const details = await stat(path).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    return [path, details?.size || 0];
+  }));
+  return new Map(entries);
+}
+
+async function runManager(root, args, signal, onLine, stallTimeout) {
+  const downloads = await mkdtemp(join(tmpdir(), 'draftroom-tex-download-'));
+  try {
+    await runManagerProcess(root, args, signal, onLine, stallTimeout, downloads);
+  } finally {
+    await rm(downloads, { recursive: true, force: true, maxRetries: 4 });
+  }
+}
+
+function runManagerProcess(root, args, signal, onLine, stallTimeout, downloads) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const command = windows
@@ -40,21 +85,28 @@ function runManager(root, args, signal, onLine) {
     const script = windows ? [join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl')] : [];
     const child = spawn(command, [...script, ...args], {
       cwd: root,
-      env: portableTexEnvironment(root, root),
+      env: { ...portableTexEnvironment(root, root), TMPDIR: downloads, TEMP: downloads, TMP: downloads },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: !windows,
       windowsHide: true
     });
     const recent = [];
     let stopping;
-    let markerError;
+    let failure;
+    let closed = false;
+    let watching = false;
+    let lastActivity = performance.now();
+    let files = new Map();
+    let postInstall = false;
     const marker = join(root, managerMarker);
     function cancel() {
-      if (!child.pid) return;
+      if (!child.pid || closed || stopping) return;
+      clearInterval(watchdog);
       if (windows) {
-        const killer = spawn(join(process.env.SystemRoot, 'System32', 'taskkill.exe'),
+        stopping = spawn(join(process.env.SystemRoot, 'System32', 'taskkill.exe'),
           ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-        killer.on('error', () => child.kill());
+        stopping.on('error', () => child.kill());
+        stopping.on('exit', code => { if (code !== 0) child.kill(); });
         return;
       }
       try { process.kill(-child.pid, 'SIGTERM'); } catch { /* the process has already exited */ }
@@ -63,19 +115,46 @@ function runManager(root, args, signal, onLine) {
       }, 5_000);
       stopping.unref();
     }
+    const watchdog = setInterval(async () => {
+      if (watching) return;
+      watching = true;
+      // tlmgr can be quiet for the duration of a large archive transfer.
+      const current = await transferredFiles(downloads).catch(() => null);
+      watching = false;
+      if (closed || stopping) return;
+      if (current) {
+        if ([...current].some(([path, size]) => size > (files.get(path) || 0))) {
+          lastActivity = performance.now();
+        }
+        files = current;
+      }
+      if (performance.now() - lastActivity >= (postInstall ? 10 * 60_000 : stallTimeout)) {
+        failure = new Error(postInstall ? 'TeX Live verification stopped responding.' :
+          'The CTAN download stalled before another package could be installed.');
+        cancel();
+      }
+    }, Math.min(5_000, stallTimeout / 4));
+    watchdog.unref();
     for (const stream of [child.stdout, child.stderr]) {
       const lines = createInterface({ input: stream });
       lines.on('line', line => {
         recent.push(line);
         if (recent.length > 16) recent.shift();
+        if (/^\s*\[\d+\/\d+,/.test(line)) lastActivity = performance.now();
+        if (/^running (?:mktexlsr|fmtutil|updmap)\b/i.test(line)) {
+          postInstall = true;
+          lastActivity = performance.now();
+        }
         onLine(line);
       });
     }
     signal.addEventListener('abort', cancel, { once: true });
-    child.once('error', reject);
+    child.once('error', error => { failure = error; });
     child.once('close', async (code, termination) => {
+      closed = true;
       signal.removeEventListener('abort', cancel);
-      clearTimeout(stopping);
+      clearInterval(watchdog);
+      if (!windows) clearTimeout(stopping);
       try {
         await rm(marker, { force: true });
       } catch (error) {
@@ -83,7 +162,7 @@ function runManager(root, args, signal, onLine) {
         return;
       }
       if (signal.aborted) reject(signal.reason);
-      else if (markerError) reject(markerError);
+      else if (failure) reject(failure);
       else if (code === 0) resolve();
       else reject(new Error(recent.join('\n') || 'TeX Live exited with ' + (termination || code) + '.'));
     });
@@ -91,7 +170,7 @@ function runManager(root, args, signal, onLine) {
       try {
         writeFileSync(marker, String(child.pid));
       } catch (error) {
-        markerError = error;
+        failure = error;
         cancel();
       }
     }
@@ -99,10 +178,12 @@ function runManager(root, args, signal, onLine) {
 }
 
 export class FullTexInstaller {
-  constructor({ bundle, managed, onChange }) {
+  constructor({ bundle, managed, onChange, request = fetch, stallTimeout = 90_000 }) {
     this.bundle = bundle;
     this.managed = managed;
     this.onChange = onChange;
+    this.request = request;
+    this.stallTimeout = stallTimeout;
     this.state = { phase: 'idle' };
   }
 
@@ -195,26 +276,8 @@ export class FullTexInstaller {
       lastUpdate = Date.now();
       this.change({ phase: 'downloading', completed: Number(match[1]), total: Number(match[2]) });
     };
-    const installFrom = async mirror => {
-      const options = ['--repository', mirror];
-      const install = [...options, 'install', 'scheme-full'];
-      try {
-        await runManager(stage, install, signal, reportPackage);
-      } catch (error) {
-        if (signal.aborted || !/tlmgr itself needs to be updated/.test(error.message)) throw error;
-        await runManager(stage, [...options, 'update', '--self', '--no-restart'], signal, reportPackage);
-        await runManager(stage, install, signal, reportPackage);
-      }
-    };
-    try {
-      await installFrom(repository);
-    } catch (error) {
-      if (signal.aborted || !/is older than remote repository/.test(error.message)) throw error;
-      await installFrom(archive);
-    }
-    signal.throwIfAborted();
+    await this.downloadPackages(stage, signal, reportPackage);
     this.change({ phase: 'finishing' });
-    if (!await ready(stage)) throw new Error('The download finished without a complete Full TeX Live package database.');
     signal.throwIfAborted();
     try {
       await rename(stage, this.managed);
@@ -223,5 +286,36 @@ export class FullTexInstaller {
       await rm(stage, { recursive: true, force: true });
     }
     this.stage = undefined;
+  }
+
+  async downloadPackages(stage, signal, reportPackage) {
+    const nearby = await regionalMirror(this.request, signal);
+    signal.throwIfAborted();
+    const mirrors = new Set([nearby, ...fallbackMirrors].filter(Boolean));
+    const failures = [];
+    for (const mirror of mirrors) {
+      if (failures.length) this.change({ phase: 'switching' });
+      const run = (...args) => runManager(stage, ['--repository', mirror, ...args],
+        signal, reportPackage, this.stallTimeout);
+      try {
+        try {
+          await run('install', 'scheme-full');
+        } catch (error) {
+          if (signal.aborted || !/tlmgr itself needs to be updated/.test(error.message)) throw error;
+          await run('update', '--self', '--no-restart');
+          await run('install', 'scheme-full');
+        }
+        if (await ready(stage)) return;
+        throw new Error('TeX Live exited before installing the full package set.');
+      } catch (error) {
+        signal.throwIfAborted();
+        if (/no space left|not enough (?:disk )?space|disk full|read-only file system|permission denied|\bE(?:ACCES|PERM|NOSPC)\b/i.test(error.message)) {
+          throw error;
+        }
+        if (/is older than remote repository/.test(error.message)) mirrors.add(archive);
+        failures.push(new URL(mirror).hostname + '\n' + error.message);
+      }
+    }
+    throw new Error(failures.join('\n\n'));
   }
 }

@@ -1,13 +1,13 @@
-TeX Draftroom can now download the full TeX Live package set from inside the IDE. Choose **Download Full TeX Live** on first launch, or open **Build settings** later. The download runs in the background and keeps the compact toolchain available while it finishes. Future builds use the private full installation automatically.
+Full TeX Live downloads now start with a regional CTAN mirror. If a mirror stalls or fails, TeX Draftroom retries from another mirror and keeps the packages already installed. A growing archive counts as progress even while the package counter pauses.
 
 The download adds about 1.5–2 GiB and requires several GiB of free space. The installed TeX packages are available offline. The desktop archives still include the compact toolchain, so the **Field Notes** example can compile immediately.
 
 | Platform | Archive |
 | --- | --- |
-| Linux x64 | `tex-draftroom-ide-0.3.0-linux-x64.tar.gz` |
-| Windows 11 x64 | `tex-draftroom-ide-0.3.0-windows-x64.zip` |
-| macOS 13 or later, Apple Silicon | `tex-draftroom-ide-0.3.0-macos-arm64.zip` |
-| macOS 13 or later, Intel | `tex-draftroom-ide-0.3.0-macos-x64.zip` |
+| Linux x64 | `tex-draftroom-ide-0.3.1-linux-x64.tar.gz` |
+| Windows 11 x64 | `tex-draftroom-ide-0.3.1-windows-x64.zip` |
+| macOS 13 or later, Apple Silicon | `tex-draftroom-ide-0.3.1-macos-arm64.zip` |
+| macOS 13 or later, Intel | `tex-draftroom-ide-0.3.1-macos-x64.zip` |
 
 The bundle supports common article, Beamer, and IEEE projects. The IDE can also use an existing system TeX installation.
 

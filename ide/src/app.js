@@ -547,11 +547,12 @@ function paintFullTex(state) {
   texInstallation = { ...texInstallation, completed: undefined, total: undefined, detail: undefined, ...state };
   const { phase, available, installed, completed, total, detail } = texInstallation;
   const complete = Boolean(installed || phase === 'complete');
-  const running = ['preparing', 'downloading', 'finishing', 'canceling'].includes(phase);
+  const running = ['preparing', 'downloading', 'switching', 'finishing', 'canceling'].includes(phase);
   const labels = {
     idle: 'Adds the full package set for offline builds. About 1.5–2 GiB to download.',
     preparing: 'Preparing the private TeX installation…',
     downloading: completed ? 'Installing package ' + completed + ' of ' + total + '…' : 'Downloading TeX Live packages…',
+    switching: 'Trying another CTAN mirror…',
     finishing: 'Verifying the full installation…',
     canceling: 'Stopping the download…',
     canceled: 'Download paused. Click Resume to continue.',
