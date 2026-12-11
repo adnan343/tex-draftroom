@@ -74,4 +74,10 @@
 
 **Verified** — On Fedora 45 KDE, RPM verification found no package changes. KDE listed no windows for the two affected processes. The NVIDIA kernel module was version 620.73.04 and its userspace library reported 620.85. With isolated profiles, the existing RPM compiled a PDF under XWayland with software rendering. The patched packaged app opened on the native Wayland session and compiled a PDF with the existing graphics configuration.
 
-**Remaining** — Build and verify the v0.3.3 installers and publish the patched release.
+**Regression test** — The controlled test withheld the first-paint show callback. The old app compiled a PDF without showing a window. The patched app mapped a native Wayland window and compiled a PDF.
+
+**Build and publication** — GitHub Actions built and tested all six installers from commit `512400a`, including first-launch PDF compilation with bundled TeX. GitHub published v0.3.3 as the latest stable release. Its installer digests match the published `SHA256SUMS`. [Patch release workflow](https://github.com/adnan343/tex-draftroom/actions/runs/48756390590) · [v0.3.3 release](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.3)
+
+**Published RPM check** — Downloaded the v0.3.3 RPM from the public release, verified its SHA-256, and extracted it into the workspace. On the affected Fedora 45 KDE session, its executable mapped the TeX Draftroom window over native Wayland with a fresh profile and no graphics overrides. On first launch it compiled the two-page **Field Notes** PDF. The page count and text on both pages were checked independently. The local test used the extracted files and made no system package changes.
+
+**Remaining** — The release and verification are complete.
