@@ -22,7 +22,7 @@ verify='
   grep -qx "Icon=tex-draftroom" /usr/share/applications/tex-draftroom.desktop
   test "$(sha256sum /usr/share/icons/hicolor/512x512/apps/tex-draftroom.png | cut -d " " -f 1)" = "$(cat /checks/icon.sha256)"
   node /checks/test/verify-bundled-tex.mjs /opt/tex-draftroom/resources/texlive
-  DRAFTROOM_TEST_CONTAINER=1 node /checks/test/verify-first-launch.mjs /usr/bin/tex-draftroom "/evidence/$3" --check-title-bar
+  DRAFTROOM_TEST_CONTAINER=1 node /checks/test/verify-first-launch.mjs /usr/bin/tex-draftroom "/evidence/$3" --check-title-bar --check-pdf-scroll
 '
 stem="/installers/tex-draftroom-ide-$version"
 mounts=(

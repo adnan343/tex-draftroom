@@ -95,3 +95,11 @@
 **Published** — The release workflow built and tested all six installers from commit `371a3ef` and published v0.3.4 as the latest stable release. Every installer passed the light and dark title bar checks and compiled and rendered the **Field Notes** PDF with bundled LaTeX. The six PDFs were independently checked for page count and sample text. The published asset digests match `SHA256SUMS`. [v0.3.4 release workflow](https://github.com/adnan343/tex-draftroom/actions/runs/48789970627) · [v0.3.4 release](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.4)
 
 **Remaining** — The release and verification are complete.
+
+## Milestone 11 · Continuous PDF scrolling for v0.3.5
+
+**Changed** — The preview shows PDF pages in a continuous vertical layout. The page counter follows scrolling, the toolbar jumps between pages, and the preview retains its position through zoom and successful recompilation. Rendering is limited to pages near the viewport, and SyncTeX uses the coordinates on the selected page.
+
+**Verified** — On Fedora KDE Wayland, the preview RPM compiled and rendered the two-page sample with bundled LaTeX. The test exercised wheel scrolling, page buttons, zoom, and forward and inverse SyncTeX. A 32-page document also verified mixed page sizes, rendering after a long scroll, release of offscreen canvases, and position retention after recompilation.
+
+**Remaining** — Build all six stable v0.3.5 installers, verify continuous scrolling and first-launch PDF compilation for each, and confirm publication and release checksums.

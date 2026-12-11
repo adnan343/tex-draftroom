@@ -90,16 +90,11 @@
             <button class="icon-button" id="export" type="button" title="Export PDF" aria-label="Export PDF" data-icon="download"></button>
           </div>
         </header>
-        <div class="preview-scroll" id="preview-scroll">
+        <div class="preview-scroll" id="preview-scroll" role="region" aria-label="PDF pages" tabindex="0">
           <div class="empty-state" id="preview-empty">
             <span class="empty-icon" data-icon="pdf"></span><p>Build your project to see its PDF</p>
           </div>
-          <div class="page-holder" id="page-holder" hidden>
-            <div class="paper" id="paper">
-              <canvas id="pdf-canvas" role="img" aria-label="Rendered PDF page"></canvas>
-              <span class="sync-mark" id="sync-mark" hidden></span>
-            </div>
-          </div>
+          <div class="page-holder" id="page-holder" hidden></div>
         </div>
       </section>
     </main>

@@ -230,11 +230,12 @@ body.is-resizing { cursor: col-resize; user-select: none; }
 .control-group { gap: 1px; padding: 0 4px; border-left: 1px solid var(--line); }
 .page-count { font-variant-numeric: tabular-nums; font-size: 11px; min-width: 37px; text-align: center; }
 .zoom-label { height: 27px; min-width: 44px; font-size: 11px; padding: 0 3px; }
-.preview-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
-.page-holder { min-width: 100%; width: max-content; padding: 30px 34px 38px; display: flex; justify-content: center; }
+.preview-scroll { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; position: relative; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.preview-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.page-holder { min-width: 100%; width: max-content; padding: 30px 34px 38px; display: flex; flex-direction: column; align-items: center; gap: 24px; }
 .paper { position: relative; background: #fff; outline: 1px solid var(--paper-edge); border-radius: 2px; box-shadow: 0 4px 14px var(--paper-shadow); }
-#pdf-canvas { display: block; border-radius: inherit; }
-.paper[data-sync="true"] canvas { cursor: crosshair; }
+.paper canvas { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.page-holder[data-sync="true"] canvas { cursor: crosshair; }
 .sync-mark { position: absolute; width: 12px; height: 12px; border: 2px solid #b56a40; background: #fbe2c79a; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .empty-state { margin: auto; padding: 26px; text-align: center; color: var(--muted); }
 .preview-scroll > .empty-state { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; }

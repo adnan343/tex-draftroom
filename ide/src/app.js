@@ -81,8 +81,8 @@ function notify(message) {
 function report(error) { notify(friendly(error)); }
 
 const preview = new Preview({
-  scroll: $('preview-scroll'), empty: $('preview-empty'), holder: $('page-holder'), paper: $('paper'),
-  canvas: $('pdf-canvas'), mark: $('sync-mark'), count: $('page-count'), previous: $('page-prev'),
+  scroll: $('preview-scroll'), empty: $('preview-empty'), holder: $('page-holder'),
+  count: $('page-count'), previous: $('page-prev'),
   next: $('page-next'), zoom: $('zoom-fit'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'), exportButton: $('export')
 }, (page, x, y) => {
   if (building) return;

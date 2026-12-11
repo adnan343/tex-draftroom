@@ -4,7 +4,7 @@ Open a LaTeX project folder, edit its source, and compile a PDF offline with the
 
 ## Download and install
 
-Choose the package for your operating system and CPU. Each installer includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. Compare the SHA-256 digest of your download with its entry in `SHA256SUMS`. [IDE v0.3.4 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.4)
+Choose the package for your operating system and CPU. Each installer includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. Compare the SHA-256 digest of your download with its entry in `SHA256SUMS`. [IDE v0.3.5 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.5)
 
 ### Linux x64
 
@@ -12,9 +12,9 @@ Run the command for your distribution from the directory containing the download
 
 | Distribution | Command |
 | --- | --- |
-| Debian and Ubuntu | `sudo apt install ./tex-draftroom-ide-0.3.4-linux-amd64.deb` |
-| Fedora | `sudo dnf install ./tex-draftroom-ide-0.3.4-linux-x86_64.rpm` |
-| Arch Linux | `sudo pacman -U ./tex-draftroom-ide-0.3.4-linux-x86_64.pkg.tar.zst` |
+| Debian and Ubuntu | `sudo apt install ./tex-draftroom-ide-0.3.5-linux-amd64.deb` |
+| Fedora | `sudo dnf install ./tex-draftroom-ide-0.3.5-linux-x86_64.rpm` |
+| Arch Linux | `sudo pacman -U ./tex-draftroom-ide-0.3.5-linux-x86_64.pkg.tar.zst` |
 
 Launch **TeX Draftroom** from your application menu or run `tex-draftroom`.
 
@@ -26,7 +26,7 @@ tex-draftroom --ozone-platform=x11 --disable-gpu
 
 ### Windows 11 x64
 
-Run `tex-draftroom-ide-0.3.4-windows-x64-setup.exe` and follow the installer. Setup installs for your Windows account and adds a Start menu shortcut. The installer is unsigned.
+Run `tex-draftroom-ide-0.3.5-windows-x64-setup.exe` and follow the installer. Setup installs for your Windows account and adds a Start menu shortcut. The installer is unsigned.
 
 ### macOS 13 or later
 
@@ -65,7 +65,7 @@ The first launch may download Electron. Once installed, editing, PDF rendering, 
 - Use **Build settings** to select the root `.tex` file, switch between pdfLaTeX, XeLaTeX, LuaLaTeX, and the project's latexmk defaults, or change build-on-save.
 - Press **Compile** when you want to build explicitly. **Build log** shows compiler output. Selecting a source diagnostic opens the file at its reported line.
 - Click a spot in the built PDF to jump to the corresponding source. **Jump to PDF** uses the current source cursor. Each jump uses the last successful build.
-- Use the PDF toolbar to change pages, zoom, or export the last successful PDF.
+- Scroll through the PDF. The page counter follows your position and the toolbar can jump between pages, zoom, or export the last successful PDF.
 - Use **Appearance** in the top toolbar to choose **System**, **Light**, or **Dark**. The default follows your operating system, and your choice is remembered across launches.
 
 | Action | Linux and Windows | macOS |

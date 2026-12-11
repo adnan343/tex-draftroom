@@ -6,7 +6,7 @@ import { homedir, tmpdir, type, release } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const [executable, outputDirectory, chromeCheck] = process.argv.slice(2);
+const [executable, outputDirectory, ...checks] = process.argv.slice(2);
 assert(executable && outputDirectory, 'Pass the installed executable and evidence directory.');
 const application = resolve(executable);
 const evidence = resolve(outputDirectory);
@@ -134,7 +134,7 @@ try {
             compiler: element('toolchain')?.textContent.trim(),
             status: element('build-status')?.textContent.trim(),
             pages: element('page-count')?.textContent.trim(),
-            rendered: element('pdf-canvas')?.getAttribute('aria-label') === 'Rendered PDF page 1',
+            rendered: Boolean(document.querySelector('canvas[aria-label="Rendered PDF page 1"]')),
             readyToCompile: element('compile')?.disabled === false,
             sync: element('forward')?.disabled === false
           };
@@ -159,13 +159,25 @@ try {
   await assert.rejects(access(join(profile, 'managed-texlive')), { code: 'ENOENT' });
   await copyFile(pdfFile, join(evidence, 'Field Notes.pdf'));
 
+  const evaluate = async expression => {
+    const response = await devTools(socket, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    assert(!response.exceptionDetails, JSON.stringify(response.exceptionDetails));
+    return response.result.value;
+  };
+  let continuousPreview;
+  if (checks.includes('--check-pdf-scroll') || await evaluate('Boolean(document.querySelector(".paper[data-page]"))')) {
+    assert.equal(await evaluate('document.querySelectorAll(".paper[data-page]").length'), 2);
+    await evaluate('document.querySelector("#preview-scroll").scrollTop = document.querySelector("#preview-scroll").scrollHeight');
+    await until(() => evaluate(`document.querySelector('#page-count').textContent === '2 / 2' &&
+      Boolean(document.querySelector('.paper[data-page="2"] canvas'))`), 'scrolling to the second PDF page');
+    await evaluate('document.querySelector("#page-prev").click()');
+    await until(() => evaluate(`document.querySelector('#page-count').textContent === '1 / 2' &&
+      document.querySelector('#preview-scroll').scrollTop === 0`), 'jumping back to the first PDF page');
+    continuousPreview = true;
+  }
+
   let titleBar;
-  if (chromeCheck === '--check-title-bar') {
-    const evaluate = async expression => {
-      const response = await devTools(socket, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-      assert(!response.exceptionDetails, JSON.stringify(response.exceptionDetails));
-      return response.result.value;
-    };
+  if (checks.includes('--check-title-bar')) {
     const appearance = await evaluate('draftroom.appearance()');
     const measureToolbar = `(() => {
       const toolbar = document.querySelector('.topbar');
@@ -213,7 +225,7 @@ try {
     platform: process.platform, architecture: process.arch, kernel: type() + ' ' + release(),
     previewPages: 2, source: 'bundled', syncTeX: true, firstLaunch: true,
     systemTeX: false, downloadedFullTeX: false, electronSandbox: !container,
-    desktop: current, titleBar
+    desktop: current, titleBar, continuousPreview
   };
   console.log('PASS:', JSON.stringify(result));
   await writeFile(join(evidence, 'result.json'), JSON.stringify(result, null, 2) + '\n');

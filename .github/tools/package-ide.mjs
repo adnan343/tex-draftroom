@@ -65,7 +65,8 @@ function run(command, args, options) {
 
 function verifyFirstLaunch(executable) {
   const smoke = fileURLToPath(new URL('./verify-first-launch.mjs', import.meta.url));
-  run(process.execPath, [smoke, executable, resolve('release', 'first-launch-' + variant), '--check-title-bar']);
+  run(process.execPath, [smoke, executable, resolve('release', 'first-launch-' + variant),
+    '--check-title-bar', '--check-pdf-scroll']);
 }
 
 function verifyWindowsIcon(executable) {
