@@ -6,8 +6,8 @@ import test from 'node:test';
 import { FullTexInstaller } from '../desktop/full-tex.mjs';
 import { texPlatform, toolchain } from '../desktop/workspace.mjs';
 
-test('a failed full install resumes privately and starts using Full TeX Live only after success',
-  { skip: !texPlatform || process.platform === 'win32' }, async t => {
+test('a failed or canceled install resumes privately and activates Full TeX Live only after success',
+  { skip: !texPlatform || process.platform === 'win32', timeout: 10_000 }, async t => {
     const directory = await mkdtemp(join(tmpdir(), 'Draftroom full test '));
     t.after(() => rm(directory, { recursive: true, force: true }));
     const bundle = join(directory, 'compact');
@@ -25,17 +25,33 @@ test('a failed full install resumes privately and starts using Full TeX Live onl
       '  echo "Simulated network error" >&2',
       '  exit 1',
       'fi',
+      'if [ ! -f ./paused ]; then',
+      '  touch ./paused',
+      '  echo "[1/2, 00:00] install: collection-extra [1k]"',
+      '  sleep 30',
+      'fi',
       'echo "[1/1, 00:00] install: scheme-full [1k]"',
       'printf "name collection-basic\n\nname scheme-full\n" > tlpkg/texlive.tlpdb'
     ].join('\n'), { mode: 0o755 });
     const managed = join(directory, 'private', 'texlive');
     const states = [];
-    const installer = new FullTexInstaller({ bundle, managed, onChange: state => states.push(state) });
+    const installer = new FullTexInstaller({
+      bundle, managed,
+      onChange: state => {
+        states.push(state);
+        if (state.total === 2) installer.cancel();
+      }
+    });
     assert.equal(installer.start().phase, 'preparing');
     assert.equal(installer.start().phase, 'preparing');
     await installer.operation;
     assert.equal(installer.state.phase, 'error');
     assert.match(installer.state.detail, /Simulated network error/);
+    await assert.rejects(access(managed));
+
+    installer.start();
+    await installer.operation;
+    assert.equal(installer.state.phase, 'canceled');
     await assert.rejects(access(managed));
 
     installer.start();

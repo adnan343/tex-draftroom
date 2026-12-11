@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { constants } from 'node:fs';
+import { constants, writeFileSync } from 'node:fs';
 import { access, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -8,6 +8,7 @@ import { portableTexEnvironment, texPlatform } from './workspace.mjs';
 const repository = 'https://ctan.math.illinois.edu/systems/texlive/tlnet';
 const archive = 'https://www.texlive.info/tlnet-archive/2026/12/10/tlnet';
 const seedMarker = '.draftroom-bootstrap';
+const managerMarker = '.draftroom-tlmgr-pid';
 const pending = /^pending-(\d+)-/;
 const windows = process.platform === 'win32';
 
@@ -46,6 +47,8 @@ function runManager(root, args, signal, onLine) {
     });
     const recent = [];
     let stopping;
+    let markerError;
+    const marker = join(root, managerMarker);
     function cancel() {
       if (!child.pid) return;
       if (windows) {
@@ -70,13 +73,28 @@ function runManager(root, args, signal, onLine) {
     }
     signal.addEventListener('abort', cancel, { once: true });
     child.once('error', reject);
-    child.once('close', (code, termination) => {
+    child.once('close', async (code, termination) => {
       signal.removeEventListener('abort', cancel);
       clearTimeout(stopping);
+      try {
+        await rm(marker, { force: true });
+      } catch (error) {
+        reject(error);
+        return;
+      }
       if (signal.aborted) reject(signal.reason);
+      else if (markerError) reject(markerError);
       else if (code === 0) resolve();
       else reject(new Error(recent.join('\n') || 'TeX Live exited with ' + (termination || code) + '.'));
     });
+    if (child.pid) {
+      try {
+        writeFileSync(marker, String(child.pid));
+      } catch (error) {
+        markerError = error;
+        cancel();
+      }
+    }
   });
 }
 
@@ -129,6 +147,11 @@ export class FullTexInstaller {
       const owner = entry.name.match(pending);
       if (!entry.isDirectory() || !owner || processIsRunning(Number(owner[1]))) continue;
       const old = join(parent, entry.name);
+      const manager = await readFile(join(old, managerMarker), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      if (/^[1-9]\d*$/.test(manager) && processIsRunning(Number(manager))) continue;
       const seeded = await access(join(old, seedMarker)).then(() => true, () => false);
       if (!seeded) {
         await rm(old, { recursive: true, force: true });
