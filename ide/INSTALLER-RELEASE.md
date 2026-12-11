@@ -102,4 +102,6 @@
 
 **Verified** — On Fedora KDE Wayland, the preview RPM compiled and rendered the two-page sample with bundled LaTeX. The test exercised wheel scrolling, page buttons, zoom, and forward and inverse SyncTeX. A 32-page document also verified mixed page sizes, rendering after a long scroll, release of offscreen canvases, and position retention after recompilation.
 
-**Remaining** — Build all six stable v0.3.5 installers, verify continuous scrolling and first-launch PDF compilation for each, and confirm publication and release checksums.
+**Published** — GitHub Actions built all six installers from commit `bb01473` and published v0.3.5 as the latest stable release. Every installer compiled and rendered **Field Notes** with bundled LaTeX, scrolled to the second page, and returned to the first with the toolbar. The six generated PDFs were checked independently for page count and sample text. The published asset digests match `SHA256SUMS`. [v0.3.5 release workflow](https://github.com/adnan343/tex-draftroom/actions/runs/48797568776) · [v0.3.5 release](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.5)
+
+**Remaining** — The release and verification are complete.
