@@ -33,3 +33,11 @@
 **Verified** — Downloaded the public checksum manifest and matched all six entries to GitHub's uploaded asset digests. The release was public and stable, and the remote `ide-v0.3.2` tag pointed at the tested commit. [SHA256SUMS](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.2/SHA256SUMS)
 
 **Remaining** — The installer release is complete. Windows Setup is unsigned, and both macOS apps are ad-hoc signed. The bundled Biber processor on Apple Silicon requires macOS 14.2 or later.
+
+## Milestone 5 · Published installer first launch
+
+**Changed** — Added a first-launch workflow that downloads and verifies the published installers, installs or copies their payloads, then starts the real IDE with a new user profile. The test checks the **Field Notes** editor, the automatically rendered two-page PDF, the bundled toolchain indicator, and the SyncTeX output. It provides a PDF and a desktop result file for each successful target.
+
+**Verified** — The workflow YAML parses with six targets and the smoke test passes a Node syntax check. The matrix covers Ubuntu, clean Fedora and Arch containers, Windows Server 2025, and macOS 15 on Intel and Apple Silicon.
+
+**Remaining** — Run `verify/ide-v0.3.2-first-launch` on GitHub Actions and record the observed first-launch results. This is a verification workflow for the public release.

@@ -1,0 +1,142 @@
+name: Verify the installed TeX Draftroom first launch
+on:
+  push:
+    branches: ['verify/ide-v*-first-launch']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published IDE version
+        required: true
+        default: '0.3.2'
+permissions:
+  contents: read
+
+jobs:
+  first-launch:
+    name: First launch · ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: Ubuntu 24.04, id: ubuntu, runner: ubuntu-24.04, arch: x64, suffix: linux-amd64.deb }
+          - { target: Fedora 44, id: fedora, runner: ubuntu-24.04, arch: x64, suffix: linux-x86_64.rpm }
+          - { target: Arch Linux, id: arch, runner: ubuntu-24.04, arch: x64, suffix: linux-x86_64.pkg.tar.zst }
+          - { target: Windows Server 2025, id: windows, runner: windows-2025, arch: x64, suffix: windows-x64-setup.exe }
+          - { target: macOS 15 Intel, id: mac-intel, runner: macos-15-intel, arch: x64, suffix: macos-x64.dmg }
+          - { target: macOS 15 Apple Silicon, id: mac-arm64, runner: macos-15, arch: arm64, suffix: macos-arm64.dmg }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+      - name: Download the published installer and verify its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_VERSION: ${{ inputs.version }}
+          PACKAGE_SUFFIX: ${{ matrix.suffix }}
+        run: |
+          version="${MANUAL_VERSION:-${GITHUB_REF_NAME#verify/ide-v}}"
+          version="${version%-first-launch}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="tex-draftroom-ide-$version-$PACKAGE_SUFFIX"
+          gh release download "ide-v$version" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS --dir downloads
+          node --input-type=module - "$asset" <<'JS'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { createReadStream, readFileSync } from 'node:fs';
+          import { pipeline } from 'node:stream/promises';
+
+          const name = process.argv[2];
+          const manifest = readFileSync('downloads/SHA256SUMS', 'utf8').trim().split(/\r?\n/)
+            .map(line => line.split(/\s+/));
+          const entry = manifest.find(([, file]) => file === name);
+          assert(entry, 'Installer absent from SHA256SUMS');
+          const hash = createHash('sha256');
+          await pipeline(createReadStream('downloads/' + name), hash);
+          assert.equal(hash.digest('hex'), entry[0]);
+          console.log('Verified SHA-256 for ' + name);
+          JS
+          echo "INSTALLER=$asset" >> "$GITHUB_ENV"
+
+      - name: Install and open the DEB on Ubuntu
+        if: matrix.id == 'ubuntu'
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qy --no-install-recommends install "./downloads/$INSTALLER" xvfb
+          node .github/tools/verify-first-launch.mjs /usr/bin/tex-draftroom evidence
+
+      - name: Install and open the RPM in a fresh Fedora container
+        if: matrix.id == 'fedora'
+        run: |
+          mkdir evidence
+          docker run --rm --shm-size=512m \
+            -v "$PWD/downloads:/installers:ro" -v "$PWD/evidence:/evidence" \
+            -v "$PWD/.github/tools/verify-first-launch.mjs:/smoke.mjs:ro" \
+            -v "$(readlink -f "$(command -v node)"):/usr/local/bin/node:ro" \
+            fedora:44 bash -euc '
+              dnf -y --setopt=install_weak_deps=False install "/installers/$1" xorg-x11-server-Xvfb
+              DRAFTROOM_TEST_CONTAINER=1 node /smoke.mjs /usr/bin/tex-draftroom /evidence
+            ' bash "$INSTALLER"
+
+      - name: Install and open the package in a fresh Arch container
+        if: matrix.id == 'arch'
+        run: |
+          mkdir evidence
+          docker run --rm --shm-size=512m \
+            -v "$PWD/downloads:/installers:ro" -v "$PWD/evidence:/evidence" \
+            -v "$PWD/.github/tools/verify-first-launch.mjs:/smoke.mjs:ro" \
+            -v "$(readlink -f "$(command -v node)"):/usr/local/bin/node:ro" \
+            archlinux:base bash -euc '
+              pacman -Syu --noconfirm xorg-server-xvfb
+              pacman -U --noconfirm "/installers/$1"
+              DRAFTROOM_TEST_CONTAINER=1 node /smoke.mjs /usr/bin/tex-draftroom /evidence
+            ' bash "$INSTALLER"
+
+      - name: Install and open Windows Setup
+        if: matrix.id == 'windows'
+        run: |
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { mkdtempSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join, resolve } from 'node:path';
+
+          const setup = resolve('downloads', process.env.INSTALLER);
+          const installed = mkdtempSync(join(tmpdir(), 'draftroom-windows-install-'));
+          execFileSync(setup, ['/S', '/D=' + installed], {
+            argv0: '"' + setup + '"', windowsVerbatimArguments: true, stdio: 'inherit', timeout: 300_000
+          });
+          execFileSync(process.execPath, ['.github/tools/verify-first-launch.mjs',
+            join(installed, 'app', 'tex-draftroom.exe'), 'evidence'], { stdio: 'inherit' });
+          JS
+
+      - name: Copy the macOS app from the DMG and open the installed copy
+        if: runner.os == 'macOS'
+        run: |
+          mount="$(mktemp -d)"
+          installed="$(mktemp -d)/Applications"
+          mkdir "$installed"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "downloads/$INSTALLER"
+          trap 'hdiutil detach "$mount"' EXIT
+          ditto "$mount/TeX Draftroom.app" "$installed/TeX Draftroom.app"
+          contents="$installed/TeX Draftroom.app/Contents"
+          binary="$(plutil -extract CFBundleExecutable raw "$contents/Info.plist")"
+          hdiutil detach "$mount"
+          trap - EXIT
+          node .github/tools/verify-first-launch.mjs "$contents/MacOS/$binary" evidence
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: first-launch-${{ matrix.id }}
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 14
