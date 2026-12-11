@@ -57,3 +57,13 @@
 **Verified** — The Node tests, Vite production build, documentation link checks, workflow and script syntax checks, and `git diff --check` passed. The moved example compiled and SyncTeX jumped to the included file on page two. The IDE still discovers existing system TeX and previously installed toolchains.
 
 **Remaining** — Verify the clean GitHub checkout by packaging and launching all six installers. Update the repository description, topics, and default download to point to the standalone IDE.
+
+**Handoff** — The clean-checkout test ran on commit `15aa6f3`. The final results are in milestone 8. [Source packaging and first-launch workflow](https://github.com/adnan343/tex-draftroom/actions/runs/48749630232)
+
+## Milestone 8 · Standalone repository end-to-end verification
+
+**Changed** — Updated the GitHub description and topics for the standalone IDE and promoted `ide-v0.3.2` as the Latest download. The IDE release assets, existing TeX discovery, and historical tags were preserved. [Current IDE release](https://github.com/adnan343/tex-draftroom/releases/latest)
+
+**Verified** — A clean checkout of commit `15aa6f3` built all six installer formats. The DEB, RPM, and pacman packages passed in Ubuntu, Fedora, and Arch containers. Windows Setup passed on Windows Server 2025, and both copied DMG apps passed on macOS 15. Each opened the editor with a new profile, used bundled LaTeX, and compiled and rendered **Field Notes** with SyncTeX. All six generated PDFs were checked again for page count and sample text. Linux container checks use a test-only Electron sandbox override. [Workflow and generated PDFs](https://github.com/adnan343/tex-draftroom/actions/runs/48749630232)
+
+**Remaining** — The standalone repository cleanup and end-to-end checks are complete.
