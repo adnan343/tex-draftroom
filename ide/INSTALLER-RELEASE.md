@@ -15,3 +15,21 @@
 **Verified** — The existing Node tests and Vite production build passed. The shell scripts and packaging module passed syntax checks, the workflow YAML parsed, and `git diff --check` passed.
 
 **Remaining** — Run the native packaging workflow on `release/ide-v0.3.2-build`. The Linux job installs each format with its distribution package manager in a clean container. Windows runs silent setup and removal. Both macOS jobs mount their images and verify the signed app. Each format must pass bundled LaTeX PDF checks before publication.
+
+**In progress** — GitHub Actions accepted commit `2601622` on `release/ide-v0.3.2-build`. [Installer workflow run](https://github.com/adnan343/tex-draftroom/actions/runs/48732271209)
+
+## Milestone 3 · Native builds and installed-payload checks
+
+**Changed** — Built the six v0.3.2 installers from commit `2601622d9474c23373f035eb799a42176b77ec06` using the four native runner jobs.
+
+**Verified** — Ubuntu, Fedora, and Arch each installed and removed their package with the distribution package manager. Windows ran the NSIS installer and uninstaller. Both Mac runners mounted and verified the checksummed DMG and the ad-hoc signature on the app inside. All six installed or mounted payloads passed the bundled pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX checks with system TeX excluded. [Completed workflow](https://github.com/adnan343/tex-draftroom/actions/runs/48732271209)
+
+**Remaining** — Verify the public release tag, asset list, and published checksum file independently of the workflow. Save the release result on `main`.
+
+## Milestone 4 · Publication and public verification
+
+**Changed** — Published all six installers and `SHA256SUMS` in the public v0.3.2 release. [TeX Draftroom v0.3.2](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.2)
+
+**Verified** — Downloaded the public checksum manifest and matched all six entries to GitHub's uploaded asset digests. The release was public and stable, and the remote `ide-v0.3.2` tag pointed at the tested commit. [SHA256SUMS](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.2/SHA256SUMS)
+
+**Remaining** — The installer release is complete. Windows Setup is unsigned, and both macOS apps are ad-hoc signed. The bundled Biber processor on Apple Silicon requires macOS 14.2 or later.
