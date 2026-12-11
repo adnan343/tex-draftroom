@@ -37,7 +37,7 @@ assert.deepEqual(JSON.parse(runtime), [platform, arch, devDependencies.electron]
 const asar = join(resources, 'app.asar');
 const readPackaged = file => extractFile(asar, normalize(file));
 assert.equal(JSON.parse(readPackaged('package.json')).version, version);
-for (const file of ['desktop/workspace.mjs', 'desktop/main.mjs', 'desktop/preload.cjs', 'dist/index.html']) {
+for (const file of ['desktop/workspace.mjs', 'desktop/main.mjs', 'desktop/full-tex.mjs', 'desktop/preload.cjs', 'dist/index.html']) {
   assert.deepEqual(readPackaged(file), readFileSync(file), file);
 }
 const renderer = readPackaged('dist/index.html').toString();

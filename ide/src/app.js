@@ -56,6 +56,7 @@ let rootFile;
 let engine = 'pdf';
 let buildOnSave = true;
 let canBuild = false;
+let texInstallation = { phase: 'idle', available: false };
 let building = false;
 let queuedBuild = false;
 let busy = false;
@@ -468,12 +469,15 @@ bind('zoom-out', () => preview.zoomBy(-.2));
 bind('zoom-in', () => preview.zoomBy(.2));
 bind('zoom-fit', () => preview.zoomBy(0));
 bind('export', async () => { if (await api.exportPdf()) notify('PDF exported.'); });
-bind('settings', () => {
+bind('settings', async () => {
   updateRoot();
   ui.engine.value = engine;
   ui.autoBuild.checked = buildOnSave;
+  paintFullTex(await api.fullTexStatus());
   ui.settings.showModal();
 });
+bind('full-tex-install', async () => paintFullTex(await api.startFullTex()));
+bind('full-tex-cancel', async () => paintFullTex(await api.cancelFullTex()));
 $('settings-form').addEventListener('submit', event => {
   event.preventDefault();
   rootFile = ui.mainFile.value || null;
@@ -539,6 +543,49 @@ window.addEventListener('beforeunload', event => {
   }
 });
 
+function paintFullTex(state) {
+  texInstallation = { ...texInstallation, completed: undefined, total: undefined, detail: undefined, ...state };
+  const { phase, available, installed, completed, total, detail } = texInstallation;
+  const complete = Boolean(installed || phase === 'complete');
+  const running = ['preparing', 'downloading', 'finishing', 'canceling'].includes(phase);
+  const labels = {
+    idle: 'Adds the full package set for offline builds. About 1.5–2 GiB to download.',
+    preparing: 'Preparing the private TeX installation…',
+    downloading: completed ? 'Installing package ' + completed + ' of ' + total + '…' : 'Downloading TeX Live packages…',
+    finishing: 'Verifying the full installation…',
+    canceling: 'Stopping the download…',
+    canceled: 'Download paused. Click Resume to continue.',
+    error: 'The download stopped. Check the details and try again.'
+  };
+  $('full-tex-settings').hidden = !available && !complete;
+  $('full-tex-status').textContent = complete ? 'Full TeX Live is ready.' : labels[phase];
+  const install = $('full-tex-install');
+  install.hidden = complete || running;
+  install.textContent = phase === 'error' || phase === 'canceled' ? 'Resume download' : 'Download Full TeX Live';
+  const cancel = $('full-tex-cancel');
+  cancel.hidden = !running;
+  cancel.disabled = phase === 'canceling';
+  const progress = $('full-tex-progress');
+  progress.hidden = !running;
+  if (phase === 'downloading' && total) {
+    progress.max = total;
+    progress.value = completed;
+  } else {
+    progress.removeAttribute('value');
+  }
+  $('full-tex-error').hidden = phase !== 'error';
+  $('full-tex-log').textContent = phase === 'error' ? detail : '';
+}
+
+async function refreshTools() {
+  const tools = await api.tools();
+  canBuild = tools.latexmk;
+  ui.tools.dataset.state = tools.latexmk ? 'ok' : 'error';
+  const labels = { bundled: 'Bundled LaTeX ready', managed: 'Full TeX Live ready', system: 'TeX toolchain ready' };
+  ui.tools.lastElementChild.textContent = labels[tools.source] || 'TeX Live required';
+  updateControls();
+}
+
 async function start() {
   updateControls();
   ui.editor.hidden = true;
@@ -548,12 +595,14 @@ async function start() {
     return;
   }
   reflectTheme(await api.appearance());
-  const tools = await api.tools();
-  canBuild = tools.latexmk;
-  ui.tools.dataset.state = tools.latexmk ? 'ok' : 'error';
-  ui.tools.lastElementChild.textContent = tools.latexmk
-    ? (tools.source === 'bundled' ? 'Bundled LaTeX ready' : 'TeX toolchain ready')
-    : 'TeX Live required';
+  api.onFullTexState(state => {
+    paintFullTex(state);
+    if (state.phase === 'complete') refreshTools().then(() => notify('Full TeX Live is ready.')).catch(report);
+    if (state.phase === 'error') notify('Full TeX Live download stopped. See Build settings.');
+  });
+  await refreshTools();
   await changeProject(() => api.example());
+  paintFullTex(await api.fullTexStatus());
+  await api.offerFullTex();
 }
 start().catch(report);

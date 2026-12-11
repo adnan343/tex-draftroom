@@ -53,7 +53,7 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Test and build
         run: |
-          node test/workspace.test.mjs
+          node --test test/*.test.mjs
           pnpm run build
       - name: Package and verify app
         run: node ../.github/tools/package-ide.mjs '${{ matrix.platform }}' '${{ matrix.arch }}' '${{ matrix.variant }}'

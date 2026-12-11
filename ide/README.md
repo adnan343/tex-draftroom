@@ -4,13 +4,13 @@ Open a LaTeX project folder, edit its source, and compile a PDF offline with the
 
 ## Download and launch
 
-Download the archive for your operating system and CPU. The archive includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. TeX Draftroom uses an existing LaTeX installation when it finds one. [IDE v0.2.0 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.2.0)
+Download the archive for your operating system and CPU. The archive includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. TeX Draftroom uses its downloaded Full TeX Live installation once ready. Otherwise it can use an existing system installation or the bundled toolchain. [IDE v0.3.0 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.0)
 
 ### Linux x64
 
 ```sh
-sha256sum tex-draftroom-ide-0.2.0-linux-x64.tar.gz
-tar -xzf tex-draftroom-ide-0.2.0-linux-x64.tar.gz
+sha256sum tex-draftroom-ide-0.3.0-linux-x64.tar.gz
+tar -xzf tex-draftroom-ide-0.3.0-linux-x64.tar.gz
 cd "TeX Draftroom-linux-x64"
 ./tex-draftroom
 ```
@@ -20,7 +20,7 @@ cd "TeX Draftroom-linux-x64"
 Extract the entire ZIP using **Extract All**, open **TeX Draftroom-win32-x64**, and launch `tex-draftroom.exe`. Keep the executable alongside its DLLs and `resources` folder. The build is unsigned.
 
 ```powershell
-Get-FileHash .\tex-draftroom-ide-0.2.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\tex-draftroom-ide-0.3.0-windows-x64.zip -Algorithm SHA256
 ```
 
 ### macOS 13 or later
@@ -32,12 +32,18 @@ On Apple Silicon, the bundled Biber bibliography processor requires macOS 14.2 o
 The bundled app uses an ad-hoc signature. If macOS asks you to approve it, first verify the archive hash, then follow Apple’s per-app instructions. [Apple’s app-opening guide](https://support.apple.com/en-us/102445)
 
 ```sh
-shasum -a 256 tex-draftroom-ide-0.2.0-macos-arm64.zip
+shasum -a 256 tex-draftroom-ide-0.3.0-macos-arm64.zip
 ```
 
 Use the `macos-x64.zip` filename on Intel. On each platform, compare the reported hash with the corresponding line in the release’s `SHA256SUMS` file.
 
-The bundle is based on TinyTeX and covers the included example and common article, Beamer, and IEEE projects. Projects that require packages or external programs beyond the bundle can use a system TeX distribution. [TinyTeX package and source information](https://github.com/rstudio/tinytex-releases)
+The bundle is based on TinyTeX and covers the included example and common article, Beamer, and IEEE projects. Projects with extra TeX packages can use Full TeX Live. Some projects also call external programs that TeX Live distributes separately. [TinyTeX package and source information](https://github.com/rstudio/tinytex-releases)
+
+## Download Full TeX Live
+
+If the IDE cannot find a full installation, it offers the download on first launch. Choose **Later** to keep using the compact bundle. Open **Build settings** and choose **Download Full TeX Live** whenever you need the full package set.
+
+The download typically adds about 1.5–2 GiB and uses several GiB of disk space. The IDE keeps the installation in its own data folder and automatically uses it for new builds when ready. Editing and compilation remain available while the download runs. If you cancel, quit, or lose your connection, use **Build settings** to resume. The download requires internet access. The installed TeX packages work offline.
 
 ## Run from source
 

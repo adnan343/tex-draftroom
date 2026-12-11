@@ -1,13 +1,15 @@
-TeX Draftroom now includes an offline LaTeX toolchain. Extract the archive and open the app to compile the **Field Notes** example on first launch. The bundled toolchain includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX.
+TeX Draftroom can now download the full TeX Live package set from inside the IDE. Choose **Download Full TeX Live** on first launch, or open **Build settings** later. The download runs in the background and keeps the compact toolchain available while it finishes. Future builds use the private full installation automatically.
+
+The download adds about 1.5–2 GiB and requires several GiB of free space. The installed TeX packages are available offline. The desktop archives still include the compact toolchain, so the **Field Notes** example can compile immediately.
 
 | Platform | Archive |
 | --- | --- |
-| Linux x64 | `tex-draftroom-ide-0.2.0-linux-x64.tar.gz` |
-| Windows 11 x64 | `tex-draftroom-ide-0.2.0-windows-x64.zip` |
-| macOS 13 or later, Apple Silicon | `tex-draftroom-ide-0.2.0-macos-arm64.zip` |
-| macOS 13 or later, Intel | `tex-draftroom-ide-0.2.0-macos-x64.zip` |
+| Linux x64 | `tex-draftroom-ide-0.3.0-linux-x64.tar.gz` |
+| Windows 11 x64 | `tex-draftroom-ide-0.3.0-windows-x64.zip` |
+| macOS 13 or later, Apple Silicon | `tex-draftroom-ide-0.3.0-macos-arm64.zip` |
+| macOS 13 or later, Intel | `tex-draftroom-ide-0.3.0-macos-x64.zip` |
 
-The bundle supports common article, Beamer, and IEEE projects. If the IDE finds a system TeX installation, it uses that installation, which can supply packages and external tools beyond the bundle.
+The bundle supports common article, Beamer, and IEEE projects. The IDE can also use an existing system TeX installation.
 
 On Apple Silicon, the bundled Biber bibliography processor requires macOS 14.2 or later.
 

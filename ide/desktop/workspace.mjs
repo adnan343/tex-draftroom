@@ -66,37 +66,63 @@ async function findTool(name, env) {
   return null;
 }
 
-export async function toolchain({ bundle, cache } = {}) {
-  const env = toolEnvironment();
-  const [latexmk, synctex] = await Promise.all([findTool('latexmk', env), findTool('synctex', env)]);
-  if (latexmk || !bundle || !texPlatform) {
-    return { latexmk, synctex, env, source: latexmk ? 'system' : null };
-  }
-
-  const bin = join(bundle, 'bin', texPlatform);
-  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH';
-  const bundleOnly = { [pathKey]: bin };
-  const [bundledLatexmk, bundledSynctex] = await Promise.all([
-    findTool('latexmk', bundleOnly),
-    findTool('synctex', bundleOnly)
-  ]);
-  if (!bundledLatexmk) return { latexmk, synctex, env, source: null };
-
-  const perl = process.platform === 'win32' ? join(bundle, 'tlpkg', 'tlperl', 'bin') : join(bundle, 'perl', 'bin');
+export function portableTexEnvironment(root, cache) {
+  const pathKey = Object.keys(process.env).find(key => key.toLowerCase() === 'path') || 'PATH';
+  const bin = join(root, 'bin', texPlatform);
+  const perl = process.platform === 'win32' ? join(root, 'tlpkg', 'tlperl', 'bin') : join(root, 'perl', 'bin');
   const variables = join(cache, 'var');
-  await mkdir(variables, { recursive: true });
-  const bundledEnv = {
+  const env = {
     ...process.env,
     [pathKey]: [bin, perl, process.env[pathKey]].filter(Boolean).join(delimiter),
+    TEXMFCNF: [root, join(root, 'texmf-dist', 'web2c')].join(delimiter),
     TEXMFHOME: join(cache, 'home'),
     TEXMFCONFIG: join(cache, 'config'),
     TEXMFVAR: variables,
     TEXMFCACHE: variables
   };
   if (process.platform === 'linux') {
-    bundledEnv.LD_LIBRARY_PATH = [join(bundle, 'linux-compat'), bundledEnv.LD_LIBRARY_PATH].filter(Boolean).join(delimiter);
+    env.LD_LIBRARY_PATH = [join(root, 'linux-compat'), env.LD_LIBRARY_PATH].filter(Boolean).join(delimiter);
   }
-  return { latexmk: bundledLatexmk, synctex: bundledSynctex, env: bundledEnv, source: 'bundled' };
+  return env;
+}
+
+async function portableToolchain(root, cache, source) {
+  if (!root || !texPlatform) return null;
+  const bin = join(root, 'bin', texPlatform);
+  const [latexmk, synctex] = await Promise.all([
+    findTool('latexmk', { PATH: bin }),
+    findTool('synctex', { PATH: bin })
+  ]);
+  if (!latexmk) return null;
+  const env = portableTexEnvironment(root, cache);
+  await mkdir(env.TEXMFVAR, { recursive: true });
+  return { latexmk, synctex, env, source };
+}
+
+export async function toolchain({ bundle, cache, managed } = {}) {
+  const full = managed && await portableToolchain(managed, join(cache, 'full'), 'managed');
+  if (full) return full;
+  const env = toolEnvironment();
+  const [latexmk, synctex] = await Promise.all([findTool('latexmk', env), findTool('synctex', env)]);
+  if (latexmk) return { latexmk, synctex, env, source: 'system' };
+  return await portableToolchain(bundle, cache, 'bundled') || { latexmk, synctex, env, source: null };
+}
+
+export async function systemHasFullTex(tools) {
+  if (tools.source !== 'system') return false;
+  const kpsewhich = await findTool('kpsewhich', tools.env);
+  if (!kpsewhich) return false;
+  try {
+    const { stdout } = await execute(kpsewhich, ['-var-value=TEXMFROOT'], {
+      env: tools.env, windowsHide: true, timeout: 3_000
+    });
+    const root = stdout.trim();
+    if (!isAbsolute(root)) return false;
+    const database = await readFile(join(root, 'tlpkg', 'texlive.tlpdb'), 'utf8');
+    return /^name scheme-full\r?$/m.test(database);
+  } catch {
+    return false;
+  }
 }
 
 async function listFiles(root, folder = root) {
@@ -237,7 +263,7 @@ export class Workspace {
       if (!tools.latexmk) {
         throw new Error('latexmk is missing. Install TeX Live or MacTeX and restart TeX Draftroom.');
       }
-      const output = join(this.scratch, createHash('sha256').update(root + '\0' + engine).digest('hex').slice(0, 16));
+      const output = join(this.scratch, createHash('sha256').update([root, engine, tools.latexmk].join('\0')).digest('hex').slice(0, 16));
       await mkdir(output, { recursive: true });
       const args = ['-synctex=1', '-interaction=nonstopmode', '-file-line-error',
         '-halt-on-error', '-recorder', '-outdir=' + output];
@@ -256,7 +282,7 @@ export class Workspace {
           seconds: (performance.now() - start) / 1000 };
       }
       const stem = basename(root, extname(root));
-      const pdf = await this.capturePdf(output, stem, cwd);
+      const pdf = await this.capturePdf(output, stem, cwd, tools);
       return { ok: true, pdf, log, issues: [], seconds: (performance.now() - start) / 1000,
         sync: Boolean(tools.synctex && this.snapshot.sync) };
     } finally {
@@ -264,7 +290,7 @@ export class Workspace {
     }
   }
 
-  async capturePdf(output, stem, cwd) {
+  async capturePdf(output, stem, cwd, tools) {
     const file = stem + '.pdf';
     const directory = await mkdtemp(join(this.scratch, 'preview-'));
     const pdf = join(directory, file);
@@ -288,7 +314,7 @@ export class Workspace {
       throw error;
     }
     const previous = this.snapshot;
-    this.snapshot = { pdf, directory, cwd, sync };
+    this.snapshot = { pdf, directory, cwd, sync, tools };
     if (previous) await rm(previous.directory, { recursive: true, force: true });
     return bytes;
   }
@@ -313,7 +339,7 @@ export class Workspace {
   async synctex(command, direction, query) {
     const snapshot = this.snapshot;
     if (!snapshot?.sync) throw new Error('Build the project with SyncTeX before jumping.');
-    const tools = await toolchain(this.texOptions);
+    const { tools } = snapshot;
     if (!tools.synctex) throw new Error('The synctex command is missing from your TeX installation.');
     const args = command === 'view' ? [command, direction, query, '-o', snapshot.pdf] : [command, direction, query];
     try {

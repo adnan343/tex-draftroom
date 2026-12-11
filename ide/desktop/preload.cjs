@@ -8,6 +8,13 @@ contextBridge.exposeInMainWorld('draftroom', {
   appearance: () => invoke('appearance'),
   setAppearance: source => invoke('set-appearance', source),
   tools: () => invoke('tools'),
+  fullTexStatus: () => invoke('full-tex-status'),
+  offerFullTex: () => invoke('offer-full-tex'),
+  startFullTex: () => invoke('start-full-tex'),
+  cancelFullTex: () => invoke('cancel-full-tex'),
+  onFullTexState: listener => {
+    ipcRenderer.on('draftroom:full-tex-state', (_event, state) => listener(state));
+  },
   read: file => invoke('read', file),
   save: (file, text, expected) => invoke('save', file, text, expected),
   createFile: file => invoke('create-file', file),

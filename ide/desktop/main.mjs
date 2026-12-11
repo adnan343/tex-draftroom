@@ -3,7 +3,8 @@ import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promis
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { toolchain, Workspace } from './workspace.mjs';
+import { systemHasFullTex, texPlatform, toolchain, Workspace } from './workspace.mjs';
+import { FullTexInstaller } from './full-tex.mjs';
 
 const base = dirname(dirname(fileURLToPath(import.meta.url)));
 const assets = join(base, 'dist');
@@ -21,13 +22,52 @@ protocol.registerSchemesAsPrivileged([{
 let window;
 let workspace;
 let switching = false;
+let fullTex;
+let systemFullTex;
+let offeringFullTex = false;
 const themes = new Set(['system', 'light', 'dark']);
 
 function texOptions() {
   return {
     bundle: app.isPackaged ? join(process.resourcesPath, 'texlive') : undefined,
-    cache: join(app.getPath('userData'), 'texlive', app.getVersion())
+    cache: join(app.getPath('userData'), 'texlive', app.getVersion()),
+    managed: join(app.getPath('userData'), 'managed-texlive', '2026', 'texlive')
   };
+}
+
+async function fullTexStatus() {
+  const options = texOptions();
+  const tools = await toolchain(options);
+  systemFullTex ??= systemHasFullTex(tools);
+  return {
+    available: Boolean(options.bundle && texPlatform),
+    installed: tools.source === 'managed' ? 'managed' : await systemFullTex ? 'system' : null,
+    ...fullTex.state
+  };
+}
+
+async function offerFullTex() {
+  if (offeringFullTex) return;
+  offeringFullTex = true;
+  try {
+    const { available, installed } = await fullTexStatus();
+    if (!available || installed || fullTex.operation) return;
+    const marker = join(app.getPath('userData'), 'full-tex-offered');
+    try {
+      await writeFile(marker, '', { flag: 'wx' });
+    } catch (error) {
+      if (error.code === 'EEXIST') return;
+      throw error;
+    }
+    const result = await dialog.showMessageBox(window, {
+      type: 'question', buttons: ['Download Full TeX Live', 'Later'], defaultId: 1, cancelId: 1,
+      message: 'Download Full TeX Live?',
+      detail: 'TeX Draftroom already includes LaTeX for common projects. The full package set adds about 1.5–2 GiB of downloads and uses several GiB of disk space. You can keep using the editor during the download.'
+    });
+    if (result.response === 0) fullTex.start();
+  } finally {
+    offeringFullTex = false;
+  }
 }
 
 function themeFile() {
@@ -150,6 +190,10 @@ function registerActions() {
     const tools = await toolchain(texOptions());
     return { latexmk: Boolean(tools.latexmk), synctex: Boolean(tools.synctex), source: tools.source };
   }, false);
+  register('full-tex-status', fullTexStatus, false);
+  register('offer-full-tex', offerFullTex, false);
+  register('start-full-tex', () => fullTex.start(), false);
+  register('cancel-full-tex', () => fullTex.cancel(), false);
   register('read', file => workspace.read(file));
   register('save', (file, text, expected) => workspace.save(file, text, expected));
   register('create-file', file => workspace.createFile(file));
@@ -201,6 +245,12 @@ function openWindow() {
 app.setName('TeX Draftroom');
 app.whenReady().then(async () => {
   await loadTheme();
+  fullTex = new FullTexInstaller({
+    ...texOptions(),
+    onChange: state => {
+      if (window && !window.isDestroyed()) window.webContents.send('draftroom:full-tex-state', state);
+    }
+  });
   nativeTheme.on('updated', () => window?.setBackgroundColor(windowBackground()));
   protocol.handle('draftroom', async request => {
     try {
@@ -227,6 +277,12 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('will-quit', event => {
+  if (fullTex?.operation) {
+    event.preventDefault();
+    fullTex.cancel();
+    fullTex.operation.then(() => app.quit());
+    return;
+  }
   if (!workspace || workspace.building) return;
   event.preventDefault();
   const current = workspace;

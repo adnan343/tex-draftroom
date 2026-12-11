@@ -4,16 +4,18 @@ TeX Draftroom is a standalone desktop LaTeX IDE with a project browser, a source
 
 ## Desktop IDE
 
-**IDE v0.2.0** is available as a portable desktop app.
+**IDE v0.3.0** is available as a portable desktop app.
 
 | Platform | Download |
 | --- | --- |
-| Linux x64 | [Linux archive](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.2.0/tex-draftroom-ide-0.2.0-linux-x64.tar.gz) |
-| Windows 11 x64 | [Windows ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.2.0/tex-draftroom-ide-0.2.0-windows-x64.zip) |
-| macOS 13 or later, Apple Silicon | [Apple Silicon ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.2.0/tex-draftroom-ide-0.2.0-macos-arm64.zip) |
-| macOS 13 or later, Intel | [Intel ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.2.0/tex-draftroom-ide-0.2.0-macos-x64.zip) |
+| Linux x64 | [Linux archive](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.0/tex-draftroom-ide-0.3.0-linux-x64.tar.gz) |
+| Windows 11 x64 | [Windows ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.0/tex-draftroom-ide-0.3.0-windows-x64.zip) |
+| macOS 13 or later, Apple Silicon | [Apple Silicon ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.0/tex-draftroom-ide-0.3.0-macos-arm64.zip) |
+| macOS 13 or later, Intel | [Intel ZIP](https://github.com/adnan343/tex-draftroom/releases/download/ide-v0.3.0/tex-draftroom-ide-0.3.0-macos-x64.zip) |
 
-Extract the archive and launch the app. The editable **Field Notes** example opens and compiles on first launch, including on a computer with no separate TeX installation. [Launch instructions](ide/README.md#download-and-launch) · [Release notes and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.2.0)
+Extract the archive and launch the app. The editable **Field Notes** example opens and compiles on first launch, including on a computer with no separate TeX installation. [Launch instructions](ide/README.md#download-and-launch) · [Release notes and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.0)
+
+On first launch, the IDE offers to download Full TeX Live if it cannot find a full installation. You can also start the download later from **Build settings**. The bundled LaTeX remains available for builds during the download.
 
 The IDE opens regular LaTeX project folders, including extracted Overleaf exports. It supports build-on-save, selectable compilers, clickable build errors, PDF export, and two-way SyncTeX.
 

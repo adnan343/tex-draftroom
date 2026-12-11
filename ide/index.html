@@ -123,6 +123,14 @@
         </select>
       </label>
       <label class="toggle"><input id="build-on-save" type="checkbox" checked> Build on save</label>
+      <fieldset id="full-tex-settings" class="full-tex-settings" hidden>
+        <legend>Full TeX Live</legend>
+        <p id="full-tex-status" role="status"></p>
+        <progress id="full-tex-progress" aria-label="TeX Live installation progress" hidden></progress>
+        <details id="full-tex-error" hidden><summary>Download details</summary><pre id="full-tex-log"></pre></details>
+        <button id="full-tex-install" type="button" class="button subtle">Download Full TeX Live</button>
+        <button id="full-tex-cancel" type="button" class="button subtle" hidden>Cancel download</button>
+      </fieldset>
       <footer><button type="submit" class="button primary">Done</button></footer>
     </form>
   </dialog>
