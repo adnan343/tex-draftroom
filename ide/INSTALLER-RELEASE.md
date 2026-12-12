@@ -105,3 +105,27 @@
 **Published** — GitHub Actions built all six installers from commit `bb01473` and published v0.3.5 as the latest stable release. Every installer compiled and rendered **Field Notes** with bundled LaTeX, scrolled to the second page, and returned to the first with the toolbar. The six generated PDFs were checked independently for page count and sample text. The published asset digests match `SHA256SUMS`. [v0.3.5 release workflow](https://github.com/adnan343/tex-draftroom/actions/runs/48797568776) · [v0.3.5 release](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.5)
 
 **Remaining** — The release and verification are complete.
+
+## Milestone 12 · Fedora Copr publishing for v0.3.5
+
+**Prepared** — Created a source RPM from the published v0.3.5 commit `bb01473` in `ide/release/copr-v0.3.5/`. It uses the existing source packaging entry point, with internet access inside the Copr builders to fetch build dependencies. The tested RPM specification is at `.github/tools/installers/fedora-copr.spec`.
+
+**Verified** — RPM checked the source package digests and extracted the release archive. Clean Fedora 44 and 45 containers both built v0.3.5 and passed the bundled TeX checks.
+
+**Submitted** — Created the public `adnan343/tex-draftroom` project after Fedora Account sign-in. Copr accepted build `11478265` for Fedora 44 and 45 on x86-64. [Copr project](https://copr.fedorainfracloud.org/coprs/adnan343/tex-draftroom/) · [Copr build](https://copr.fedorainfracloud.org/coprs/adnan343/tex-draftroom/build/11478265/)
+
+**Published** — Build `11478265` succeeded on both targets. The public Fedora 44 and 45 repository metadata lists the matching v0.3.5 x86-64 packages and DNF enables package signature checks. On a clean Fedora 44 container, `dnf copr enable` and `dnf install tex-draftroom` installed the signed package from Copr. The app compiled the two-page sample and passed the scrolling check on first launch.
+
+**Upgrade check** — A clean Fedora 45 container installed the GitHub RPM, enabled Copr, and used `dnf upgrade tex-draftroom` to replace `0.3.5-1` with signed `0.3.5-1.fc45` from Copr. Signature verification passed. The app compiled the sample with bundled LaTeX and scrolled through both pages. The public Fedora 44 and 45 packages use Copr key fingerprint `4CF0B32D8F0A4F82FB4652BBB22015B739C647D6`.
+
+**Remaining** — Publication and DNF verification are complete.
+
+## Milestone 13 · Automatic Fedora Copr publishing
+
+**Changed** — The installer release workflow submits stable releases to Copr once GitHub publishes them. The Copr workflow also handles releases published manually on GitHub and can be dispatched for a retry. It checks for a successful or active build of the same stable version before submitting a new one.
+
+**Configured** — The Copr package uses a custom source script to read the release tag and commit from the webhook payload. The script loads the source helper and spec template from the repository's default branch. The helper verifies the public release and the IDE's version before preparing the source RPM from the published commit. The GitHub Actions secret `TEX_DRAFTROOM_COPR_WEBHOOK` holds the webhook URL scoped to this Copr project.
+
+**Verified locally** — Downloaded the published v0.3.5 source, matched its IDE manifest to the release tag, generated the SRPM, and ran RPM's source extraction and preparation.
+
+**Remaining** — Run the GitHub workflow against v0.3.5 in a temporary Copr subrepository, then verify that rerunning the stable workflow reuses the existing build. For a future retry, use **Actions → Publish TeX Draftroom to Fedora Copr → Run workflow** with the published tag. Select the temporary subrepository option for a test build.

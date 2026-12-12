@@ -1,0 +1,51 @@
+name: Publish TeX Draftroom to Fedora Copr
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+    secrets:
+      copr_webhook:
+        required: true
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published stable release tag, such as ide-v0.3.5
+        required: true
+        type: string
+      test:
+        description: Build in a temporary Copr subrepository
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fedora-copr-${{ inputs.release_tag || github.event.release.tag_name }}-${{ inputs.test == true }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build the published release on Copr
+    if: ${{ github.repository == 'adnan343/tex-draftroom' && (github.event_name != 'release' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, 'ide-v'))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.sha }}
+          persist-credentials: false
+      - name: Submit and verify the Copr build
+        env:
+          COPR_WEBHOOK: ${{ secrets.copr_webhook || secrets.TEX_DRAFTROOM_COPR_WEBHOOK }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
+          TEST_BUILD: ${{ inputs.test }}
+        run: |
+          args=()
+          if [[ "$TEST_BUILD" == true ]]; then args+=(--test); fi
+          python3 .github/tools/copr-release.py submit "$RELEASE_TAG" "${args[@]}"

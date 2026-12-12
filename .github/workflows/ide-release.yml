@@ -151,3 +151,12 @@ jobs:
         run: |
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,tagName
+
+  copr:
+    name: Publish the GitHub release to Fedora Copr
+    needs: [release, publish]
+    uses: ./.github/workflows/fedora-copr.yml
+    with:
+      release_tag: ide-v${{ needs.release.outputs.version }}
+    secrets:
+      copr_webhook: ${{ secrets.TEX_DRAFTROOM_COPR_WEBHOOK }}

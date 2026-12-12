@@ -8,6 +8,15 @@ Choose the package for your operating system and CPU. Each installer includes pd
 
 ### Linux x64
 
+On Fedora 44 and 45, enable the Copr repository once to install TeX Draftroom and receive future releases through DNF. [TeX Draftroom on Fedora Copr](https://copr.fedorainfracloud.org/coprs/adnan343/tex-draftroom/)
+
+```sh
+sudo dnf copr enable adnan343/tex-draftroom
+sudo dnf install tex-draftroom
+```
+
+To update an existing installation after enabling Copr, run `sudo dnf upgrade tex-draftroom`.
+
 Run the command for your distribution from the directory containing the downloaded file.
 
 | Distribution | Command |
