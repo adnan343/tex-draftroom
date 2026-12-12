@@ -126,6 +126,12 @@
 
 **Configured** — The Copr package uses a custom source script to read the release tag and commit from the webhook payload. The script loads the source helper and spec template from the repository's default branch. The helper verifies the public release and the IDE's version before preparing the source RPM from the published commit. The GitHub Actions secret `TEX_DRAFTROOM_COPR_WEBHOOK` holds the webhook URL scoped to this Copr project.
 
-**Verified locally** — Downloaded the published v0.3.5 source, matched its IDE manifest to the release tag, generated the SRPM, and ran RPM's source extraction and preparation.
+**Verified locally** — Downloaded the published v0.3.5 source, matched its IDE manifest to the release tag, generated the SRPM, and ran RPM's source extraction and preparation. The helper rejected a prerelease tag and a commit that did not match the published tag.
 
-**Remaining** — Run the GitHub workflow against v0.3.5 in a temporary Copr subrepository, then verify that rerunning the stable workflow reuses the existing build. For a future retry, use **Actions → Publish TeX Draftroom to Fedora Copr → Run workflow** with the published tag. Select the temporary subrepository option for a test build.
+**Verified in GitHub and Copr** — A stable rerun found the existing successful Copr build `11478265` and completed without queuing another build. A separate run submitted build `11478314` to a temporary Copr subrepository for Fedora 44 and 45 x86-64. The resulting SRPM contains the exact GitHub release archive and locally verified spec. [Stable rerun](https://github.com/adnan343/tex-draftroom/actions/runs/48936453476) · [Isolated run](https://github.com/adnan343/tex-draftroom/actions/runs/48936450919) · [Copr test build](https://copr.fedorainfracloud.org/coprs/adnan343/tex-draftroom/build/11478314/)
+
+**Verified end to end** — Copr completed both isolated binary builds and the GitHub Actions run succeeded. The isolated repositories list `0.3.5-1.fc44` and `0.3.5-1.fc45`. Both public RPM URLs responded with file sizes matching the repository metadata.
+
+**Remaining** — The next stable GitHub release will use the production path. The end-to-end test reused the existing v0.3.5 GitHub release.
+
+**Retry** — Use **Actions → Publish TeX Draftroom to Fedora Copr → Run workflow** with the published tag. Select the temporary subrepository option for a test build.
