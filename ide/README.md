@@ -4,7 +4,7 @@ Open a LaTeX project folder, edit its source, and compile a PDF offline with the
 
 ## Download and install
 
-Choose the package for your operating system and CPU. Each installer includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. Compare the SHA-256 digest of your download with its entry in `SHA256SUMS`. [IDE v0.3.5 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.3.5)
+Choose the package for your operating system and CPU. Each installer includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. Compare the SHA-256 digest of your download with its entry in `SHA256SUMS`. [IDE v0.4.0 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.4.0)
 
 ### Linux x64
 
@@ -21,9 +21,9 @@ Run the command for your distribution from the directory containing the download
 
 | Distribution | Command |
 | --- | --- |
-| Debian and Ubuntu | `sudo apt install ./tex-draftroom-ide-0.3.5-linux-amd64.deb` |
-| Fedora | `sudo dnf install ./tex-draftroom-ide-0.3.5-linux-x86_64.rpm` |
-| Arch Linux | `sudo pacman -U ./tex-draftroom-ide-0.3.5-linux-x86_64.pkg.tar.zst` |
+| Debian and Ubuntu | `sudo apt install ./tex-draftroom-ide-0.4.0-linux-amd64.deb` |
+| Fedora | `sudo dnf install ./tex-draftroom-ide-0.4.0-linux-x86_64.rpm` |
+| Arch Linux | `sudo pacman -U ./tex-draftroom-ide-0.4.0-linux-x86_64.pkg.tar.zst` |
 
 Launch **TeX Draftroom** from your application menu or run `tex-draftroom`.
 
@@ -35,7 +35,7 @@ tex-draftroom --ozone-platform=x11 --disable-gpu
 
 ### Windows 11 x64
 
-Run `tex-draftroom-ide-0.3.5-windows-x64-setup.exe` and follow the installer. Setup installs for your Windows account and adds a Start menu shortcut. The installer is unsigned.
+Run `tex-draftroom-ide-0.4.0-windows-x64-setup.exe` and follow the installer. Setup installs for your Windows account and adds a Start menu shortcut. The installer is unsigned.
 
 ### macOS 13 or later
 
@@ -86,6 +86,15 @@ The first launch may download Electron. Once installed, editing, PDF rendering, 
 | Find in source | Ctrl+F | Command+F |
 
 The [two-page example](examples/two-page) is a small project for testing the editor, build-on-save, and SyncTeX. Open its folder and compile `main.tex`.
+
+## Version control with Git
+
+Install [Git](https://git-scm.com/downloads) for your operating system. Open a project folder and choose **Source Control** in the top toolbar. If the folder is already inside a Git repository, the panel shows changes for the whole repository and displays its root. For an untracked project, select **Initialize repository**.
+
+- Save your source edits, select a file under **Working tree** to inspect its diff, and stage individual files or choose **Stage all**. Select a file under **Staged** to review exactly what will be committed. Use **Commit identity** to set your name and email for the repository, then enter a message and choose **Commit staged changes**. **History** shows recent commits and their diffs.
+- Use **New branch** to create and switch to a branch. To open an existing local or fetched remote branch, choose it under **Branch** and select **Switch**. Git protects local changes that the switch would overwrite.
+- Open **Remote settings** to add a remote or update its URL. **Fetch** refreshes remote branches. **Pull** fast-forwards the current branch from its upstream. **Push** sends commits to the upstream or publishes the current branch to the selected remote. Git uses your configured credential helper or SSH setup for authentication.
+- If Git already reports a merge conflict, edit the affected files, save them, stage the resolutions, and commit. If a pull reports diverged branches, reconcile the histories in Git before pulling again.
 
 ## Package and test
 

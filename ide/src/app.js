@@ -5,6 +5,7 @@ import { EditorView } from '@codemirror/view';
 import { documentState, moveCursor } from './editor.js';
 import { icon, mountIcons } from './icons.js';
 import { Preview } from './preview.js';
+import { sourceControl } from './source-control.js';
 
 const api = window.draftroom;
 if (api) document.documentElement.dataset.platform = api.platform;
@@ -66,6 +67,12 @@ let noticeTimer;
 let saveTail = Promise.resolve();
 const buffers = new Map();
 const folders = new Map();
+const git = sourceControl(api, {
+  before: () => saveTail,
+  reconcile: refreshProjectFiles,
+  friendly,
+  unsaved: () => [...buffers.values()].some(dirty)
+});
 
 function friendly(error) {
   return String(error?.message || error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
@@ -106,6 +113,7 @@ function updateControls() {
   ui.forward.disabled = !active || !preview.sync || building || busy;
   $('open-project').disabled = busy || building || !api;
   $('new-project').disabled = busy || building || !api;
+  $('source-control').disabled = busy || building || !project;
   $('new-file').disabled = !project || busy || building;
   $('settings').disabled = !project || busy;
 }
@@ -387,6 +395,7 @@ async function activate(next) {
   buffers.clear();
   folders.clear();
   project = next;
+  git.reset();
   rootFile = next.main;
   engine = next.defaultEngine;
   buildOnSave = true;
@@ -406,6 +415,46 @@ async function activate(next) {
     const first = next.files.find(file => file.editable);
     if (first) await openFile(first.path);
   }
+  updateControls();
+}
+
+async function refreshProjectFiles() {
+  await preview.clear();
+  const next = await api.refreshProject();
+  const available = new Set(next.files.filter(file => file.editable).map(file => file.path));
+  for (const [file, buffer] of buffers) {
+    if (dirty(buffer)) continue;
+    if (!available.has(file)) {
+      buffers.delete(file);
+      continue;
+    }
+    const saved = await api.read(file);
+    if (saved === buffer.saved) continue;
+    const position = Math.min(buffer.state.selection.main.head, saved.length);
+    const state = documentState(file, saved, onEditorUpdate);
+    buffers.set(file, { saved, state: state.update({ selection: { anchor: position } }).state });
+  }
+  if (engine === project.defaultEngine) engine = next.defaultEngine;
+  rootFile = available.has(rootFile) ? rootFile : next.main;
+  project = next;
+  updateRoot();
+  paintFiles();
+  showLog(false);
+  showDiagnostics([], '');
+  updateStatus(canBuild ? 'ready' : 'error', canBuild ? 'Ready to build' : 'Install TeX Live to build');
+  if (buffers.has(active)) editor.setState(buffers.get(active).state);
+  else {
+    active = undefined;
+    const file = rootFile || buffers.keys().next().value || available.values().next().value;
+    if (file) return openFile(file);
+    editor.setState(documentState('', '', onEditorUpdate));
+    ui.editor.hidden = true;
+    ui.editorEmpty.hidden = false;
+  }
+  paintTabs();
+  paintOutline();
+  paintActiveFile();
+  updateCursor();
   updateControls();
 }
 
@@ -441,6 +490,7 @@ function bind(id, action) {
 }
 
 bind('open-project', () => changeProject(() => api.open()));
+bind('source-control', () => git.open());
 bind('new-project', () => promptName('New project', 'Project name', 'My paper',
   name => changeProject(() => api.newProject(name))));
 bind('new-file', () => promptName('New file', 'Filename', 'methods.tex', async file => {
@@ -538,7 +588,7 @@ document.addEventListener('keydown', event => {
   action().catch(report);
 });
 window.addEventListener('beforeunload', event => {
-  if (building || [...buffers.values()].some(dirty)) {
+  if (building || git.running || [...buffers.values()].some(dirty)) {
     event.preventDefault();
     event.returnValue = '';
   }

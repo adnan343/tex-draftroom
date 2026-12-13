@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { systemHasFullTex, texPlatform, toolchain, Workspace } from './workspace.mjs';
 import { FullTexInstaller } from './full-tex.mjs';
+import { ProjectGit } from './git.mjs';
 
 const base = dirname(dirname(fileURLToPath(import.meta.url)));
 const assets = join(base, 'dist');
@@ -22,6 +23,7 @@ protocol.registerSchemesAsPrivileged([{
 
 let window;
 let workspace;
+let projectGit;
 let switching = false;
 let fullTex;
 let systemFullTex;
@@ -112,7 +114,7 @@ function titleBarOverlay() {
 }
 
 async function activate(folder, buildOnOpen = false) {
-  if (workspace?.building || switching) throw new Error('Wait for the current operation to finish.');
+  if (workspace?.building || projectGit?.working || switching) throw new Error('Wait for the current operation to finish.');
   switching = true;
   let next;
   try {
@@ -120,6 +122,7 @@ async function activate(folder, buildOnOpen = false) {
     const details = await next.describe();
     if (workspace) await workspace.close();
     workspace = next;
+    projectGit = new ProjectGit(next.root);
     return { ...details, buildOnOpen };
   } catch (error) {
     if (next) await next.close();
@@ -185,6 +188,7 @@ function register(name, handler, requiresWorkspace = true) {
       throw new Error('This operation is available in the TeX Draftroom window only.');
     }
     if (requiresWorkspace && (!workspace || switching)) throw new Error('Open a project first.');
+    if (requiresWorkspace && projectGit.working) throw new Error('Wait for the current Git operation to finish.');
     return handler(...args);
   });
 }
@@ -206,6 +210,13 @@ function registerActions() {
   register('read', file => workspace.read(file));
   register('save', (file, text, expected) => workspace.save(file, text, expected));
   register('create-file', file => workspace.createFile(file));
+  register('refresh-project', () => workspace.refresh());
+  register('git-status', () => projectGit.status());
+  register('git-diff', (area, path) => projectGit.diff(area, path));
+  register('git-update', (action, data) => {
+    if (workspace.building) throw new Error('Wait for the current build to finish.');
+    return projectGit.update(action, data);
+  });
   register('open-asset', async file => {
     const path = await workspace.resolveFile(file);
     if (!/\.(pdf|png|jpe?g|svg|gif|webp)$/i.test(path)) throw new Error('Open this asset from your project folder.');

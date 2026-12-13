@@ -14,6 +14,8 @@ const strokes = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
   moon: '<path d="M20.9 13.7A9 9 0 0 1 10.3 3.1 9 9 0 1 0 20.9 13.7Z"/>',
   save: '<path d="M5 3h11l4 4v14H4V3z M8 3v6h8V3 M8 21v-8h8v8"/>',
+  branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 7v10m0-2c0-6 12-2 12-7"/>',
+  refresh: '<path d="M20 4v5h-5M4 20v-5h5M19.5 9a8 8 0 0 0-14-3M4.5 15a8 8 0 0 0 14 3"/>',
   'arrow-right': '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   'chevron-left': '<path d="m15 6-6 6 6 6"/>',
   'chevron-right': '<path d="m9 6 6 6-6 6"/>',

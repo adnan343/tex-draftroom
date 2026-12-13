@@ -13,6 +13,7 @@ const outputFile = /\.(aux|blg|fdb_latexmk|fls|log|out|synctex(?:\.gz)?|toc)$/i;
 const ignoredFolder = new Set(['node_modules', '__MACOSX']);
 const engines = new Map([['pdf', '-pdf'], ['xe', '-xelatex'], ['lua', '-lualatex'], ['project', null]]);
 const latexmkConfig = /^\.?latexmkrc$/i;
+const projectDotfiles = new Set(['.gitignore', '.gitattributes']);
 
 export const texPlatform = {
   'linux-x64': 'x86_64-linux',
@@ -27,7 +28,7 @@ function isWithin(root, target) {
 }
 
 function editable(file) {
-  return latexmkConfig.test(basename(file)) || textExtensions.has(extname(file).toLowerCase());
+  return latexmkConfig.test(basename(file)) || projectDotfiles.has(basename(file)) || textExtensions.has(extname(file).toLowerCase());
 }
 
 function portable(file) {
@@ -53,7 +54,7 @@ export function toolEnvironment() {
   return env;
 }
 
-async function findTool(name, env) {
+export async function findTool(name, env) {
   const executable = process.platform === 'win32' ? name + '.exe' : name;
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH';
   for (const folder of env[pathKey].split(delimiter).filter(Boolean)) {
@@ -133,7 +134,7 @@ async function listFiles(root, folder = root) {
     if (entry.isDirectory() && !entry.name.startsWith('.') && !ignoredFolder.has(entry.name)) {
       files.push(...await listFiles(root, full));
     } else if (entry.isFile() && !outputFile.test(entry.name)
-               && (!entry.name.startsWith('.') || entry.name === '.latexmkrc')) {
+               && (!entry.name.startsWith('.') || entry.name === '.latexmkrc' || projectDotfiles.has(entry.name))) {
       files.push({ path: portable(relative(root, full)), editable: editable(full) });
     }
   }
@@ -176,8 +177,7 @@ export class Workspace {
     const scratch = await mkdtemp(join(tmpdir(), 'tex-draftroom-'));
     const work = new Workspace(root, scratch, texOptions);
     try {
-      const files = await listFiles(root);
-      work.main = await mainFile(root, files);
+      await work.refresh();
       return work;
     } catch (error) {
       await work.close();
@@ -194,8 +194,14 @@ export class Workspace {
     this.texOptions = texOptions;
   }
 
-  async describe() {
+  async refresh() {
     const files = await listFiles(this.root);
+    this.main = await mainFile(this.root, files);
+    return this.describe(files);
+  }
+
+  async describe(files) {
+    files ??= await listFiles(this.root);
     const directory = this.main ? dirname(this.main) : '.';
     const hasProjectConfig = files.some(file => dirname(file.path) === directory && latexmkConfig.test(basename(file.path)));
     const defaultEngine = hasProjectConfig ? 'project' : 'pdf';
