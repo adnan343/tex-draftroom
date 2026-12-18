@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TeX Draftroom — A desktop LaTeX editor</title>
-  <meta name="description" content="Write LaTeX, preview your PDF side by side, and track revisions with Git. TeX Draftroom includes offline compilation and SyncTeX for Windows, macOS and Linux.">
+  <meta name="description" content="A fast, native Rust desktop LaTeX editor with pure-Rust PDF preview, microsecond SyncTeX, in-process Git, and offline compilation for Windows, macOS and Linux.">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#faf9f5">
   <meta property="og:type" content="website">
   <meta property="og:title" content="TeX Draftroom — A quiet place to write LaTeX">
-  <meta property="og:description" content="A free, open-source desktop editor with LaTeX built in. Compile offline, preview your PDF, and track revisions with Git.">
+  <meta property="og:description" content="A fast, free, open-source native Rust desktop editor with LaTeX built in. Compile offline, preview your PDF, and track revisions with Git.">
   <meta property="og:url" content="https://adnan343.github.io/tex-draftroom/">
   <meta property="og:image" content="https://adnan343.github.io/tex-draftroom/assets/share.jpg">
   <meta property="og:image:alt" content="TeX Draftroom showing LaTeX source and a typeset paper on harmonic motion.">
@@ -72,7 +72,7 @@
         <div class="intro">
           <a class="release" data-release href="https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.4.0"><span data-version>v0.4.0</span><span class="slash" aria-hidden="true">/</span>Free and open source</a>
           <h1 id="headline" data-enter-whole aria-label="A quiet place to write LaTeX.">A <em>quiet</em> place <br>to write <span class="latex">L<span class="raised">a</span>T<span class="lowered">e</span>X</span>.</h1>
-          <p>A desktop editor with LaTeX built in. Write your source, preview the PDF side by side, and track revisions with Git.</p>
+          <p>A fast, native Rust desktop editor with LaTeX built in — no Electron or browser engine. Write your source, preview the PDF side by side, and track revisions with Git.</p>
           <div class="hero-actions">
             <div class="quick" hidden>
               <a class="primary" id="direct"><svg aria-hidden="true"><use href="#download"/></svg>Download</a>
@@ -105,20 +105,20 @@
           </button>
           <div class="chapters" data-moment-block>
             <details name="tour" open data-image="source-control" data-alt="Source Control showing staged and working tree changes, with a line-by-line diff of main.tex.">
-              <summary>Git version control</summary>
-              <p>See what changed before you commit. Stage files, review commit history, switch branches, and sync with a remote from <strong>Source Control</strong>. Requires Git on your computer.</p>
+              <summary>In-process Git version control</summary>
+              <p>See what changed before you commit. Stage files, review commit history, and switch branches natively in-process from <strong>Source Control</strong>, or sync with a remote using your system Git credentials.</p>
             </details>
             <details name="tour" data-image="notes-dark" data-alt="Field Notes with the project files, document outline and compiled PDF open in dark mode.">
               <summary>Your project folder</summary>
-              <p>Open a folder on your computer or an extracted Overleaf project. Keep the figures, bibliography and source files together, and jump to any section from the outline.</p>
+              <p>Open a folder on your computer or an extracted Overleaf project. Keep the figures, bibliography and source files together, and jump to any section from the live outline.</p>
             </details>
             <details name="tour" data-image="sync" data-alt="SyncTeX linking the Study design heading on line 12 to its location in the PDF.">
-              <summary>Two-way PDF navigation</summary>
-              <p>Click a passage in the PDF to find its source. To go the other way, put your cursor in the editor and select <strong>Jump to PDF</strong>. SyncTeX marks the matching spot.</p>
+              <summary>Instant two-way PDF navigation</summary>
+              <p>Click a passage in the pure-Rust PDF preview to find its source in microseconds. To go the other way, put your cursor in the editor and select <strong>Jump to PDF</strong>. In-memory SyncTeX marks the matching spot.</p>
             </details>
             <details name="tour" data-image="build" data-alt="Build settings with pdfLaTeX selected and Build on save enabled.">
-              <summary>Offline compilation</summary>
-              <p>Compile as soon as you install Draftroom. The included TeX Live bundle runs pdfLaTeX, XeLaTeX and LuaLaTeX. Turn on <strong>Build on save</strong> to refresh the PDF as you work.</p>
+              <summary>Fast offline compilation</summary>
+              <p>Compile as soon as you install Draftroom. The trimmed TeX Live bundle runs pdfLaTeX, XeLaTeX and LuaLaTeX with automatic preamble precompilation and instant up-to-date caching. Turn on <strong>Build on save</strong> to refresh the PDF as you work.</p>
             </details>
           </div>
         </div>

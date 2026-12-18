@@ -27,10 +27,10 @@ Run the command for your distribution from the directory containing the download
 
 Launch **TeX Draftroom** from your application menu or run `tex-draftroom`.
 
-If the app runs without a window on a Wayland desktop, try this XWayland software-rendering launch:
+If you need to force X11 instead of native Wayland on Linux, launch with:
 
 ```sh
-tex-draftroom --ozone-platform=x11 --disable-gpu
+WINIT_UNIX_BACKEND=x11 tex-draftroom
 ```
 
 ### Windows 11 x64
@@ -88,7 +88,7 @@ The [two-page example](examples/two-page) is a small project for testing the edi
 
 ## Version control with Git
 
-Install [Git](https://git-scm.com/downloads) for your operating system. Open a project folder and choose **Source Control** in the top toolbar. If the folder is already inside a Git repository, the panel shows changes for the whole repository and displays its root. For an untracked project, select **Initialize repository**.
+Open a project folder and choose **Source Control** in the top toolbar. Local Git operations (status, diffs, staging, commits, branches, and history) run natively in-process via `libgit2`. For remote **Fetch**, **Pull**, and **Push**, install [Git](https://git-scm.com/downloads) for your operating system so your configured credential helper or SSH setup is used. If the folder is already inside a Git repository, the panel shows changes for the whole repository and displays its root. For an untracked project, select **Initialize repository**.
 
 - Save your source edits, select a file under **Working tree** to inspect its diff, and stage individual files or choose **Stage all**. Select a file under **Staged** to review exactly what will be committed. Use **Commit identity** to set your name and email for the repository, then enter a message and choose **Commit staged changes**. **History** shows recent commits and their diffs.
 - Use **New branch** to create and switch to a branch. To open an existing local or fetched remote branch, choose it under **Branch** and select **Switch**. Git protects local changes that the switch would overwrite.

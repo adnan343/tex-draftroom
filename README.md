@@ -1,6 +1,6 @@
 # TeX Draftroom
 
-TeX Draftroom is a standalone desktop LaTeX IDE with a project browser, a source editor, and a PDF preview. It bundles LaTeX for offline builds, uses SyncTeX to jump between source and PDF, and integrates Git for project revisions.
+TeX Draftroom is a fast, native Rust desktop LaTeX IDE with a project browser, a syntax-highlighted source editor, and a pure-Rust PDF preview. It bundles a trimmed TeX Live toolchain for offline builds, uses an in-memory SyncTeX engine for microsecond source-to-PDF navigation, precompiles document preambles for fast incremental builds, and integrates in-process Git (`libgit2`) for project revisions — with no Electron, Chromium, or Node.js runtime.
 
 ## Download the desktop IDE
 
@@ -21,7 +21,7 @@ On first launch, the IDE offers to download Full TeX Live if it cannot find a fu
 
 The IDE opens regular LaTeX project folders, including extracted Overleaf exports. It supports build-on-save, selectable compilers, clickable build errors, PDF export, and two-way SyncTeX.
 
-Open **Source Control** to review diffs, stage and commit changes, switch branches, and sync with a remote. [Git setup and workflow](ide/README.md#version-control-with-git)
+Open **Source Control** to review diffs, stage and commit changes, switch branches, and sync with a remote. Local Git operations run natively in-process via `libgit2`; remote fetch, pull, and push use your system Git credentials and SSH setup. [Git setup and workflow](ide/README.md#version-control-with-git)
 
 Use **Appearance** in the title bar to choose **System**, **Light**, or **Dark**. The whole window follows your operating system by default and remembers any override across restarts. [IDE guide and source build instructions](ide/README.md)
 
