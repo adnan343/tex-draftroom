@@ -109,14 +109,15 @@ pub struct ProjectGit {
 
 impl ProjectGit {
     pub fn new(folder: impl AsRef<Path>) -> Self {
-        let folder = fs::canonicalize(folder.as_ref()).unwrap_or_else(|_| folder.as_ref().to_path_buf());
+        let folder = crate::workspace::canonical_path(folder.as_ref())
+            .unwrap_or_else(|_| folder.as_ref().to_path_buf());
         Self { folder }
     }
 
     fn discover(&self) -> Option<(Repository, PathBuf)> {
         let repo = Repository::discover(&self.folder).ok()?;
         let workdir = repo.workdir()?;
-        let root = fs::canonicalize(workdir).unwrap_or_else(|_| workdir.to_path_buf());
+        let root = crate::workspace::canonical_path(workdir).unwrap_or_else(|_| workdir.to_path_buf());
         Some((repo, root))
     }
 

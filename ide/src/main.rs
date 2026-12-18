@@ -235,7 +235,7 @@ fn run_bench(git_repo: &Path) -> ExitCode {
 /// pdfLaTeX, BibTeX, Biber, XeLaTeX, LuaLaTeX, SyncTeX, and pure-Rust PDF rendering
 /// without any system TeX on PATH.
 fn verify_bundled_tex(bundle: &Path) -> ExitCode {
-    let bundle = match fs::canonicalize(bundle) {
+    let bundle = match draftroom::workspace::canonical_path(bundle) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("Invalid texlive directory {}: {e}", bundle.display());

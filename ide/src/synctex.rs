@@ -473,7 +473,7 @@ fn normalize_input_path(
     if let Some(aliased) = alias_map.get(&clean) {
         return aliased.clone();
     }
-    if let Ok(canon) = std::fs::canonicalize(&clean) {
+    if let Ok(canon) = crate::workspace::canonical_path(&clean) {
         if let Some(aliased) = alias_map.get(&canon) {
             return aliased.clone();
         }

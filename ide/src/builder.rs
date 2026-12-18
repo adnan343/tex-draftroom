@@ -256,7 +256,7 @@ fn run_direct_engine(
                     padded.push_str(body);
                     if fs::write(&body_wrapper, &padded).is_ok() {
                         let canon_wrapper =
-                            fs::canonicalize(&body_wrapper).unwrap_or_else(|_| body_wrapper.clone());
+                            crate::workspace::canonical_path(&body_wrapper).unwrap_or_else(|_| body_wrapper.clone());
                         alias_map.insert(canon_wrapper, root.to_path_buf());
                         compile_target = body_wrapper;
                         fmt_arg = Some(format!("-fmt={}", fmt.fmt_name));
@@ -782,7 +782,7 @@ fn collect_fls_inputs(
                 } else {
                     cwd.join(p)
                 };
-                if let Ok(canon) = fs::canonicalize(&full) {
+                if let Ok(canon) = crate::workspace::canonical_path(&full) {
                     let actual = alias_map.get(&canon).cloned().unwrap_or(canon);
                     if actual.starts_with(project_root) && actual.is_file() {
                         paths.insert(actual);

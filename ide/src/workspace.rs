@@ -230,7 +230,29 @@ fn is_executable_file(path: &Path) -> bool {
     fs::metadata(path).map(|m| m.is_file()).unwrap_or(false)
 }
 
+pub fn strip_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(s) = path.to_str() {
+            if let Some(stripped) = s.strip_prefix(r"\\?\") {
+                if !stripped.starts_with("UNC\\") {
+                    return PathBuf::from(stripped);
+                }
+            }
+        }
+    }
+    path
+}
+
+pub fn canonical_path(path: &Path) -> std::io::Result<PathBuf> {
+    Ok(strip_verbatim(fs::canonicalize(path)?))
+}
+
 pub fn portable_tex_environment(root: &Path, cache: &Path) -> HashMap<String, String> {
+    let root_clean = canonical_path(root).unwrap_or_else(|_| strip_verbatim(root.to_path_buf()));
+    let root = root_clean.as_path();
+    let cache_clean = canonical_path(cache).unwrap_or_else(|_| strip_verbatim(cache.to_path_buf()));
+    let cache = cache_clean.as_path();
     let mut env_map: HashMap<String, String> = env::vars().collect();
     let platform = tex_platform().unwrap_or("x86_64-linux");
     let bin = root.join("bin").join(platform);
@@ -604,7 +626,7 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn open(folder: impl AsRef<Path>, tex_options: TexOptions) -> Result<Self, String> {
-        let root = fs::canonicalize(folder.as_ref())
+        let root = canonical_path(folder.as_ref())
             .map_err(|e| format!("Could not open project folder: {e}"))?;
         let scratch = tempfile::Builder::new()
             .prefix("tex-draftroom-")
@@ -682,7 +704,7 @@ impl Workspace {
         if !cleaned.starts_with(&self.root) {
             return Err("The file is outside the project folder.".into());
         }
-        let actual = fs::canonicalize(&cleaned)
+        let actual = canonical_path(&cleaned)
             .map_err(|_| "The file is outside the project or is unavailable.".to_string())?;
         if !actual.starts_with(&self.root) || !actual.is_file() {
             return Err("The file is outside the project or is unavailable.".into());
@@ -754,7 +776,7 @@ impl Workspace {
         }
         let target = self.root.join(&normalized);
         let parent_raw = target.parent().ok_or("Invalid folder.")?;
-        let parent = fs::canonicalize(parent_raw)
+        let parent = canonical_path(parent_raw)
             .map_err(|_| "The parent folder does not exist.".to_string())?;
         if !parent.starts_with(&self.root) {
             return Err("The folder is outside the project.".into());
@@ -801,7 +823,7 @@ impl Workspace {
             } else {
                 cwd.join(raw_path)
             };
-            let resolved = fs::canonicalize(&joined).unwrap_or_else(|_| clean_lexical(&joined));
+            let resolved = canonical_path(&joined).unwrap_or_else(|_| clean_lexical(&joined));
             let resolved = alias_map.get(&resolved).cloned().unwrap_or(resolved);
             if resolved.starts_with(&self.root) && resolved.is_file() {
                 if let Ok(rel) = resolved.strip_prefix(&self.root) {
