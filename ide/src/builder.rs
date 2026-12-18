@@ -382,6 +382,15 @@ fn run_direct_engine(
     Ok((true, full_log, alias_map, used_fmt))
 }
 
+fn tex_path_arg(target: &Path, cwd: &Path) -> String {
+    if target.parent() == Some(cwd) {
+        if let Some(name) = target.file_name().and_then(|n| n.to_str()) {
+            return name.to_string();
+        }
+    }
+    target.to_string_lossy().replace('\\', "/")
+}
+
 fn run_tex_pass(
     tex_bin: &Path,
     target: &Path,
@@ -413,8 +422,11 @@ fn run_tex_pass(
         "-recorder",
     ])
     .arg(format!("-jobname={stem}"))
-    .arg(format!("-output-directory={}", output_dir.display()))
-    .arg(target)
+    .arg(format!(
+        "-output-directory={}",
+        output_dir.to_string_lossy().replace('\\', "/")
+    ))
+    .arg(tex_path_arg(target, cwd))
     .current_dir(cwd)
     .env_clear()
     .envs(&tools.env);
@@ -641,9 +653,12 @@ fn build_preamble_fmt(
         "-halt-on-error",
     ])
     .arg(format!("-jobname={fmt_name}"))
-    .arg(format!("-output-directory={}", output_dir.display()))
+    .arg(format!(
+        "-output-directory={}",
+        output_dir.to_string_lossy().replace('\\', "/")
+    ))
     .arg("&pdflatex")
-    .arg(&wrapper_path)
+    .arg(wrapper_path.to_string_lossy().replace('\\', "/"))
     .current_dir(cwd)
     .env_clear()
     .envs(&tools.env);
