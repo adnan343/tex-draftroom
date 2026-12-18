@@ -13,7 +13,7 @@ URL: https://github.com/adnan343/tex-draftroom
 Source0: %{url}/archive/@COMMIT@.tar.gz
 ExclusiveArch: x86_64
 AutoReqProv: no
-BuildRequires: ca-certificates, cargo, curl, diffutils, file, gcc, glibc-devel, make, nodejs24, patch, rust, tar, xz
+BuildRequires: ca-certificates, cargo, curl, diffutils, file, gcc, glibc-devel, make, nodejs24, patch, rust, tar, xz, zlib-devel
 BuildRequires: fontconfig
 Requires: glibc >= 2.34, mesa-libGL, mesa-libEGL, libxkbcommon, fontconfig, ca-certificates, curl, tar
 

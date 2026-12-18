@@ -248,9 +248,19 @@ fn verify_bundled_tex(bundle: &Path) -> ExitCode {
         .expect("tempdir");
     // Strip system TeX from PATH to guarantee bundled TeX is used
     unsafe {
-        env::set_var("PATH", if cfg!(windows) { r"C:\Windows\System32" } else { "/usr/bin:/bin" });
+        let sys_path = if cfg!(windows) {
+            format!(
+                "{}\\System32",
+                env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())
+            )
+        } else {
+            "/usr/bin:/bin".into()
+        };
+        env::set_var("PATH", sys_path);
         env::set_var("HOME", home.path());
+        env::set_var("USERPROFILE", home.path());
         env::set_var("XDG_DATA_HOME", home.path().join("data"));
+        env::set_var("LOCALAPPDATA", home.path().join("local"));
     }
 
     let options = TexOptions {

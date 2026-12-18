@@ -616,7 +616,7 @@ fn run_manager(
     let dl_check_interval = (stall_timeout / 4).min(Duration::from_secs(5)).max(Duration::from_millis(150));
     let mut last_dl_check = Instant::now();
 
-    let status = loop {
+    let status: Option<std::process::ExitStatus> = loop {
         if cancel.load(Ordering::Relaxed) {
             kill_process_tree(&mut child);
             let _ = child.wait();
@@ -628,7 +628,7 @@ fn run_manager(
         }
 
         if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
-            break st;
+            break Some(st);
         }
 
         if last_dl_check.elapsed() >= dl_check_interval {
@@ -655,7 +655,7 @@ fn run_manager(
                 });
                 kill_process_tree(&mut child);
                 let _ = child.wait();
-                break std::process::ExitStatus::default();
+                break None;
             }
         }
 
@@ -695,12 +695,15 @@ fn run_manager(
     if let Some(err) = stalled_err {
         return Err(err);
     }
-    if status.success() {
+    if status.is_some_and(|s| s.success()) {
         Ok(())
     } else {
         let lines: Vec<String> = recent.lock().unwrap().iter().cloned().collect();
         if lines.is_empty() {
-            Err(format!("TeX Live exited with {status}."))
+            Err(format!(
+                "TeX Live exited with {}.",
+                status.map(|s| s.to_string()).unwrap_or_else(|| "unknown status".into())
+            ))
         } else {
             Err(lines.join("\n"))
         }

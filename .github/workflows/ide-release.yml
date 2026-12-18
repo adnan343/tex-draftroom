@@ -48,15 +48,15 @@ jobs:
         with:
           node-version: '24'
           architecture: ${{ matrix.arch }}
+      - name: Install Linux build and packaging tools
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends rpm zlib1g-dev
       - name: Test and build native Rust IDE
         run: |
           cargo test --locked
           cargo build --release --locked
-      - name: Install Linux packaging tools
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends rpm
       - name: Install NSIS
         if: matrix.platform == 'win32'
         shell: pwsh
