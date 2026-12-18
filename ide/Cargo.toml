@@ -1,0 +1,37 @@
+[package]
+name = "tex-draftroom"
+version = "0.5.0"
+edition = "2024"
+description = "Native Rust desktop LaTeX IDE with integrated PDF preview, SyncTeX, and Git"
+license = "MIT"
+default-run = "tex-draftroom"
+
+[lib]
+name = "draftroom"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tex-draftroom"
+path = "src/main.rs"
+
+[dependencies]
+blake3 = "1.8"
+dirs = "6.0"
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard", "accesskit"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+hayro = "0.10.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal", "wayland"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.20"
+
+[dev-dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

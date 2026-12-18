@@ -51,8 +51,9 @@ def prepare_sources(args):
         raise ValueError("The published tag moved after the Copr build was submitted.")
     archive = get(f"https://codeload.github.com/{REPOSITORY}/tar.gz/{commit}")
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
-        manifest = source.extractfile(f"tex-draftroom-{commit}/ide/package.json")
-        if json.load(manifest)["version"] != version:
+        manifest = source.extractfile(f"tex-draftroom-{commit}/ide/Cargo.toml").read().decode("utf-8")
+        found = re.search(r'^version\s*=\s*"([^"]+)"', manifest, re.MULTILINE)
+        if not found or found.group(1) != version:
             raise ValueError("The IDE version does not match its GitHub release tag.")
     spec = args.spec.read_text().replace("@VERSION@", version).replace("@COMMIT@", commit)
     args.output.mkdir(parents=True, exist_ok=True)

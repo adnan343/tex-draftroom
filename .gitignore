@@ -4,6 +4,7 @@ SHA256SUMS
 /ide/node_modules/
 /ide/dist/
 /ide/release/
+/ide/target/
 
 # Build outputs for the example project
 /ide/examples/**/*.aux

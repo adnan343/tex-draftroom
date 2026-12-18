@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - id: version
         run: |
-          version=$(node -p "require('./ide/package.json').version")
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' ide/Cargo.toml | head -n 1)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$GITHUB_REF_NAME" == "release/ide-v$version-build" || "$GITHUB_REF_NAME" == "verify/ide-v$version-package" ]]
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
@@ -43,18 +43,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24'
           architecture: ${{ matrix.arch }}
-      - name: Install dependencies
+      - name: Test and build native Rust IDE
         run: |
-          npm install --global pnpm@11.25.0
-          pnpm install --frozen-lockfile
-      - name: Test and build
-        run: |
-          node --test test/*.test.mjs
-          pnpm run build
+          cargo test --locked
+          cargo build --release --locked
       - name: Install Linux packaging tools
         if: matrix.platform == 'linux'
         run: |

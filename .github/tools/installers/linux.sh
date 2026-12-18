@@ -12,7 +12,7 @@ stem="$output/tex-draftroom-ide-$version"
 install -d "$tree/opt/tex-draftroom" "$tree/usr/bin" "$tree/usr/share/applications"
 cp -a "$bundle/." "$tree/opt/tex-draftroom/"
 chmod -R a+rX "$tree"
-chmod 4755 "$tree/opt/tex-draftroom/chrome-sandbox"
+chmod 755 "$tree/opt/tex-draftroom/tex-draftroom"
 ln -s /opt/tex-draftroom/tex-draftroom "$tree/usr/bin/tex-draftroom"
 install -Dm644 "$bundle/resources/tex-draftroom.png" "$tree/usr/share/icons/hicolor/512x512/apps/tex-draftroom.png"
 cat > "$tree/usr/share/applications/tex-draftroom.desktop" <<'DESKTOP'
@@ -35,8 +35,8 @@ Priority: optional
 Architecture: amd64
 Maintainer: TeX Draftroom <adnan343@users.noreply.github.com>
 Homepage: https://github.com/adnan343/tex-draftroom
-Depends: libc6 (>= 2.34), libgtk-3-0t64 | libgtk-3-0, libasound2t64 | libasound2, libnss3, libgbm1, libxss1, libxkbcommon0, libudev1, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, libcups2t64 | libcups2, libxcomposite1, libxdamage1, libxrandr2, fontconfig, fonts-dejavu-core, ca-certificates, curl, tar
-Description: Desktop LaTeX IDE with an integrated PDF preview
+Depends: libc6 (>= 2.34), libgl1, libegl1, libxkbcommon0, fontconfig, ca-certificates, curl, tar
+Description: Native Rust desktop LaTeX IDE with an integrated PDF preview
  Includes a compact TeX Live toolchain for compiling LaTeX projects offline.
 CONTROL
 dpkg-deb --root-owner-group -Zgzip -z6 --build "$tree" "$stem-linux-amd64.deb"
@@ -49,15 +49,15 @@ cat > "$work/tex-draftroom.spec" <<SPEC
 Name: tex-draftroom
 Version: $version
 Release: 1
-Summary: Desktop LaTeX IDE with an integrated PDF preview
+Summary: Native Rust desktop LaTeX IDE with an integrated PDF preview
 License: MIT
 URL: https://github.com/adnan343/tex-draftroom
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc >= 2.34, gtk3, alsa-lib, nss, mesa-libgbm, libXScrnSaver, libxkbcommon, systemd-libs, at-spi2-core, cups-libs, libXcomposite, libXdamage, libXrandr, fontconfig, dejavu-sans-fonts, ca-certificates, curl, tar
+Requires: glibc >= 2.34, mesa-libGL, mesa-libEGL, libxkbcommon, fontconfig, ca-certificates, curl, tar
 
 %description
-A LaTeX editor with an integrated PDF preview and a compact TeX Live toolchain.
+A native Rust LaTeX editor with an integrated pure-Rust PDF preview, instant SyncTeX, Git source control, and a compact TeX Live toolchain.
 
 %install
 mkdir -p "%{buildroot}"
@@ -77,11 +77,11 @@ cat > "$work/arch/PKGBUILD" <<PKGBUILD
 pkgname=tex-draftroom
 pkgver=$version
 pkgrel=1
-pkgdesc='Desktop LaTeX IDE with an integrated PDF preview'
+pkgdesc='Native Rust desktop LaTeX IDE with an integrated PDF preview'
 arch=('x86_64')
 url='https://github.com/adnan343/tex-draftroom'
 license=('MIT')
-depends=('glibc' 'gtk3' 'alsa-lib' 'nss' 'mesa' 'libxss' 'libxkbcommon' 'systemd-libs' 'at-spi2-core' 'libcups' 'libxcomposite' 'libxdamage' 'libxrandr' 'fontconfig' 'ttf-dejavu' 'ca-certificates' 'curl' 'tar')
+depends=('glibc' 'libglvnd' 'libxkbcommon' 'fontconfig' 'ca-certificates' 'curl' 'tar')
 options=('!strip' '!debug' '!zipman' '!purge')
 package() {
   cp -a /payload/. "\$pkgdir/"

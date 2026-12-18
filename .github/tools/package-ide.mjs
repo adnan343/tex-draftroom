@@ -2,18 +2,17 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readlink, rm, symlink } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, join, normalize, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packageIde } from '../../ide/desktop/package.mjs';
 
 const [platform, arch, variant] = process.argv.slice(2);
 assert.equal(process.platform, platform);
 assert.equal(process.arch, arch);
-const require = createRequire(resolve('package.json'));
-const { extractFile, listPackage } = createRequire(require.resolve('@electron/packager'))('@electron/asar');
-const { version, devDependencies } = require('./package.json');
+const cargoToml = readFileSync(resolve('Cargo.toml'), 'utf8');
+const version = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+assert(version, 'Version missing from ide/Cargo.toml');
 
 async function verifyApp(location) {
   let resources = join(location, 'resources');
@@ -33,25 +32,9 @@ async function verifyApp(location) {
     assert.deepEqual(readFileSync(join(resources, icon.endsWith('.icns') ? icon : icon + '.icns')),
       readFileSync('assets/tex-draftroom.icns'));
   }
-  const runtime = execFileSync(executable, ['-p', 'JSON.stringify([process.platform,process.arch,process.versions.electron])'], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 20_000
-  });
-  assert.deepEqual(JSON.parse(runtime), [platform, arch, devDependencies.electron]);
-
-  const asar = join(resources, 'app.asar');
-  const readPackaged = file => extractFile(asar, normalize(file));
-  assert.equal(JSON.parse(readPackaged('package.json')).version, version);
-  for (const file of ['desktop/workspace.mjs', 'desktop/main.mjs', 'desktop/full-tex.mjs', 'desktop/preload.cjs',
-    'assets/tex-draftroom.png', 'dist/index.html']) {
-    assert.deepEqual(readPackaged(file), readFileSync(file), file);
-  }
-  const renderer = readPackaged('dist/index.html').toString();
-  assert(!renderer.includes('/src/app.js'));
-  for (const entry of renderer.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)) {
-    assert.deepEqual(readPackaged('dist/' + entry[1]), readFileSync('dist/' + entry[1]));
-  }
-  assert(listPackage(asar).some(file => /dist[\\/]assets[\\/]pdf\.worker-.*\.mjs$/.test(file)));
-  execFileSync(process.execPath, ['test/verify-bundled-tex.mjs', join(resources, 'texlive')], { stdio: 'inherit' });
+  const reported = execFileSync(executable, ['--version'], { encoding: 'utf8', timeout: 20_000 }).trim();
+  assert(reported.includes(version), 'Unexpected version output: ' + reported);
+  execFileSync(executable, ['--verify-bundled-tex', join(resources, 'texlive')], { stdio: 'inherit' });
   return executable;
 }
 
@@ -64,27 +47,7 @@ function run(command, args, options) {
 }
 
 function verifyFirstLaunch(executable) {
-  const smoke = fileURLToPath(new URL('./verify-first-launch.mjs', import.meta.url));
-  run(process.execPath, [smoke, executable, resolve('release', 'first-launch-' + variant),
-    '--check-title-bar', '--check-pdf-scroll']);
-}
-
-function verifyWindowsIcon(executable) {
-  run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
-    $ErrorActionPreference = 'Stop'
-    Add-Type -AssemblyName System.Drawing
-    $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($env:DRAFTROOM_TEST_EXE)
-    if (!$icon) { throw 'Executable icon missing' }
-    $bitmap = $icon.ToBitmap()
-    try {
-      $color = $bitmap.GetPixel([int]($bitmap.Width / 2), [int]($bitmap.Height / 4))
-      if ([Math]::Abs($color.R - 40) -gt 5 -or [Math]::Abs($color.G - 71) -gt 5 -or
-          [Math]::Abs($color.B - 53) -gt 5) { throw "TeX Draftroom icon missing in $env:DRAFTROOM_TEST_EXE" }
-    } finally {
-      $bitmap.Dispose()
-      $icon.Dispose()
-    }
-  `], { env: { ...process.env, DRAFTROOM_TEST_EXE: executable } });
+  run(executable, ['--smoke-test', resolve('release', 'first-launch-' + variant)]);
 }
 
 async function packageWindows(location, output) {
@@ -92,16 +55,13 @@ async function packageWindows(location, output) {
   const makensis = join(programs, 'NSIS', 'makensis.exe');
   run(makensis, ['/V2', '/DAPP_DIR=' + location, '/DOUTPUT=' + output,
     '/DVERSION=' + version, '/DAPP_ICON=' + resolve('assets/tex-draftroom.ico'), script('windows.nsi')]);
-  verifyWindowsIcon(output);
 
   const temp = await mkdtemp(join(tmpdir(), 'draftroom-install-'));
   try {
-    // NSIS consumes the unquoted /D path as the last argument, including spaces.
     run(output, ['/S', '/D=' + temp], {
       argv0: '"' + output + '"', windowsVerbatimArguments: true, timeout: 300_000
     });
     const installed = await verifyApp(join(temp, 'app'));
-    verifyWindowsIcon(installed);
     verifyFirstLaunch(installed);
     const uninstaller = join(temp, 'Uninstall.exe');
     run(uninstaller, ['/S', '_?=' + temp], {

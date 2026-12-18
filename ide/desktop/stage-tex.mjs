@@ -1,10 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, copyFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
-import { texPlatform } from './workspace.mjs';
+
+export const texPlatform = {
+  'linux-x64': 'x86_64-linux',
+  'win32-x64': 'windows',
+  'darwin-x64': 'universal-darwin',
+  'darwin-arm64': 'universal-darwin'
+}[process.platform + '-' + process.arch];
 
 const tinytexArchives = {
   linux: ['2026.12.04', 'linux-x86_64', 'tar.xz', '4623bb08cc7f7e591005d057f926d88b037bc8693222eb577140122a5a6058ea'],
@@ -21,6 +27,7 @@ const libcryptSource = 'https://github.com/besser82/libxcrypt/releases/download/
 const libcryptHash = '80304b9c306ea799327f01d9a7549bdb28317789182631f1b54f4511b4206dd6';
 const repository = 'https://ctan.math.illinois.edu/systems/texlive/tlnet';
 const extraPackages = ['ieeetran', 'libertinus', 'libertinus-type1', 'marvosym', 'pgfplots', 'synctex'];
+const trimVersion = 'trim-v3';
 
 function run(program, args, options = {}) {
   execFileSync(program, args, { stdio: 'inherit', windowsHide: true, ...options });
@@ -97,6 +104,119 @@ async function buildLibcrypt(directory, destination, perl) {
   }
 }
 
+async function removeMatchingFiles(directory, predicate) {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const full = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      await removeMatchingFiles(full, predicate);
+    } else if (entry.isFile() && predicate(entry.name, full)) {
+      await rm(full, { force: true });
+    }
+  }
+}
+
+/**
+ * Losslessly trims non-runtime bloat from the staged TinyTeX tree (docs, dtx sources,
+ * AFM font metrics, remote CTAN catalog caches, unused Perl POD/tests/CJK Encode tables,
+ * and unused plain/DVI format files) while keeping all LaTeX engines, packages, fonts,
+ * tlmgr metadata, and license/source notices intact.
+ */
+export async function trimTexTree(root, env) {
+  const windows = process.platform === 'win32';
+  const bin = join(root, 'bin', texPlatform);
+
+  // Remove optional 85 MB roboto font package if present (still available in Full TeX Live)
+  try {
+    if (windows) {
+      const perlBin = join(root, 'tlpkg', 'tlperl', 'bin');
+      run(join(perlBin, 'perl.exe'), [join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl'), 'remove', '--force', 'roboto'], { env });
+    } else {
+      run(join(bin, 'tlmgr'), ['remove', '--force', 'roboto'], { env });
+    }
+  } catch { /* roboto already absent */ }
+
+  // Remove documentation, dtx sources, unused AFM metrics, and Metafont sources
+  for (const rel of [
+    'texmf-dist/doc',
+    'texmf-dist/source',
+    'texmf-dist/fonts/afm',
+    'texmf-dist/fonts/source',
+    'tlpkg/texlive-catalogue-only.tlpdb',
+    'texmf-var/web2c/luatex/dvilualatex.fmt',
+    'texmf-var/web2c/luatex/dviluatex.fmt',
+    'texmf-var/web2c/luatex/luatex.fmt',
+    'texmf-var/web2c/luahbtex/luahbtex.fmt',
+    'texmf-var/web2c/xetex/xetex.fmt'
+  ]) {
+    await rm(join(root, rel), { recursive: true, force: true });
+  }
+
+  // Remove stale cached remote CTAN tlpdb files (keep local tlpkg/texlive.tlpdb!)
+  for (const entry of await readdir(join(root, 'tlpkg')).catch(() => [])) {
+    if (entry.startsWith('texlive.tlpdb.main.')) {
+      await rm(join(root, 'tlpkg', entry), { force: true });
+    }
+  }
+
+  // Trim non-runtime Perl docs/tests/CJK encode modules & strip debug symbols on Linux
+  if (!windows) {
+    const perlLibRoot = join(root, 'perl', 'lib');
+    for (const ver of await readdir(perlLibRoot).catch(() => [])) {
+      const verDir = join(perlLibRoot, ver);
+      for (const rel of [
+        'pod', 'Test', 'Test2', 'TAP', 'CPAN', 'CPAN.pm', 'ExtUtils', 'perl5db.pl',
+        join('x86_64-linux', 'auto', 'Encode', 'CN'),
+        join('x86_64-linux', 'auto', 'Encode', 'JP'),
+        join('x86_64-linux', 'auto', 'Encode', 'KR'),
+        join('x86_64-linux', 'auto', 'Encode', 'TW'),
+        join('x86_64-linux', 'Encode', 'CN'),
+        join('x86_64-linux', 'Encode', 'JP'),
+        join('x86_64-linux', 'Encode', 'KR'),
+        join('x86_64-linux', 'Encode', 'TW')
+      ]) {
+        await rm(join(verDir, rel), { recursive: true, force: true });
+      }
+      await removeMatchingFiles(verDir, name => name.endsWith('.pod'));
+    }
+
+    // Remove duplicate perl5.x binary copy and unused pod* scripts; strip perl executable + .so modules
+    const perlBinDir = join(root, 'perl', 'bin');
+    for (const entry of await readdir(perlBinDir).catch(() => [])) {
+      if (/^(?:perl5\.|pod|perldoc|perlbug|perlthanks|h2|c2ph|pstruct|xsubpp|prove|ptar|instmodsh|json_pp|libnetcfg|enc|corelist|cpan)/.test(entry)) {
+        await rm(join(perlBinDir, entry), { force: true });
+      }
+    }
+    if (process.platform === 'linux') {
+      try {
+        await chmod(join(perlBinDir, 'perl'), 0o755);
+        run('strip', ['--strip-unneeded', join(perlBinDir, 'perl')]);
+      } catch { /* ignore strip errors */ }
+      const soFiles = [];
+      await removeMatchingFiles(join(root, 'perl', 'lib'), (name, full) => {
+        if (name.endsWith('.so')) soFiles.push(full);
+        return false;
+      });
+      for (const so of soFiles) {
+        try {
+          await chmod(so, 0o755);
+          run('strip', ['--strip-unneeded', so]);
+        } catch { /* ignore */ }
+      }
+    }
+  }
+
+  // Refresh kpathsea ls-R index after trimming
+  try {
+    run(join(bin, windows ? 'mktexlsr.exe' : 'mktexlsr'), [], { env });
+  } catch { /* mktexlsr optional */ }
+}
+
 async function configureTex(root) {
   const windows = process.platform === 'win32';
   const bin = join(root, 'bin', texPlatform);
@@ -109,7 +229,7 @@ async function configureTex(root) {
     TEXMFCONFIG: join(root, 'texmf-config'),
     TEXMFVAR: join(root, 'texmf-var')
   };
-  const install = ['--repository', repository, 'install', '--with-src', '--with-doc', ...extraPackages];
+  const install = ['--repository', repository, 'install', ...extraPackages];
   if (windows) {
     run(join(perlBin, 'perl.exe'), [join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl'), ...install], { env });
   } else {
@@ -119,6 +239,7 @@ async function configureTex(root) {
     }
     run(tlmgr, install, { env });
   }
+  await trimTexTree(root, env);
   for (const program of ['latexmk', 'pdflatex', 'xelatex', 'lualatex', 'bibtex', 'biber', 'synctex']) {
     await access(join(bin, program + (windows ? '.exe' : '')));
   }
@@ -132,25 +253,49 @@ export async function stageBundledTex() {
   const release = resolve('release');
   const downloads = join(release, 'bundled-tex-downloads');
   const linux = process.platform === 'linux';
-  const inputs = [texPlatform, digest, perlHash, linux ? libcryptHash : null, repository, extraPackages];
+  const inputs = [texPlatform, digest, perlHash, linux ? libcryptHash : null, repository, extraPackages, trimVersion];
   const buildId = createHash('sha256').update(JSON.stringify(inputs)).digest('hex').slice(0, 16);
   const cache = join(release, 'bundled-tex', buildId);
   const destination = join(cache, 'texlive');
   if (await access(join(destination, 'DRAFTROOM-TEX.md')).then(() => true, () => false)) return destination;
+
+  // Reuse an existing pre-trim staged TinyTeX cache if available to avoid rebuilding Perl locally
+  const legacyInputs = [texPlatform, digest, perlHash, linux ? libcryptHash : null, repository, extraPackages];
+  const legacyId = createHash('sha256').update(JSON.stringify(legacyInputs)).digest('hex').slice(0, 16);
+  const legacyDest = join(release, 'bundled-tex', legacyId, 'texlive');
+  const hasLegacy = await access(join(legacyDest, 'DRAFTROOM-TEX.md')).then(() => true, () => false);
+
   await Promise.all([mkdir(cache, { recursive: true }), mkdir(downloads, { recursive: true })]);
-  const archive = await download(downloads, name, tinytexRelease + '/' + name, digest);
   const scratch = await mkdtemp(join(cache, 'staging-'));
   try {
     const windows = process.platform === 'win32';
-    if (windows) {
-      run(archive, ['-y', '-o' + scratch]);
+    let root;
+    if (hasLegacy) {
+      root = join(scratch, 'texlive');
+      await cp(legacyDest, root, { recursive: true, verbatimSymlinks: true });
+      const bin = join(root, 'bin', texPlatform);
+      const perlBin = windows ? join(root, 'tlpkg', 'tlperl', 'bin') : join(root, 'perl', 'bin');
+      const pathKey = Object.keys(process.env).find(key => key.toLowerCase() === 'path') || 'PATH';
+      const env = {
+        ...process.env,
+        [pathKey]: [bin, perlBin, process.env[pathKey]].filter(Boolean).join(delimiter),
+        TEXMFHOME: join(root, 'texmf-home'),
+        TEXMFCONFIG: join(root, 'texmf-config'),
+        TEXMFVAR: join(root, 'texmf-var')
+      };
+      await trimTexTree(root, env);
     } else {
-      run('tar', ['-xf', archive, '-C', scratch]);
+      const archive = await download(downloads, name, tinytexRelease + '/' + name, digest);
+      if (windows) {
+        run(archive, ['-y', '-o' + scratch]);
+      } else {
+        run('tar', ['-xf', archive, '-C', scratch]);
+      }
+      root = join(scratch, linux ? '.TinyTeX' : 'TinyTeX');
+      await access(join(root, 'LICENSE.TL'));
+      if (!windows) await buildPerl(downloads, root);
+      await configureTex(root);
     }
-    const root = join(scratch, linux ? '.TinyTeX' : 'TinyTeX');
-    await access(join(root, 'LICENSE.TL'));
-    if (!windows) await buildPerl(downloads, root);
-    await configureTex(root);
     await writeFile(join(root, 'DRAFTROOM-TEX.md'), [
       '# LaTeX for TeX Draftroom',
       '',

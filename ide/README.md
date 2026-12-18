@@ -55,17 +55,16 @@ The download typically adds about 1.5–2 GiB and uses several GiB of disk space
 
 ## Run from source
 
-Install Node.js 22.13 or later, pnpm, and a TeX distribution with `latexmk` and `synctex`. Source runs use an existing LaTeX installation, such as TeX Live or MacTeX. Make sure `latexmk` and `synctex` are available on your `PATH`.
+Install the [Rust toolchain](https://rustup.rs/) (stable) and a TeX distribution with `pdflatex` (and optionally `xelatex`, `lualatex`, `bibtex`, `biber`, `latexmk`). Source runs use an existing LaTeX installation, such as TeX Live or MacTeX. Make sure your TeX binaries are available on your `PATH`.
 
 From the repository root, run these commands:
 
 ```sh
 cd ide
-pnpm install --frozen-lockfile
-pnpm start
+cargo run --release
 ```
 
-The first launch may download Electron. Once installed, editing, PDF rendering, and normal LaTeX builds are local. TeX package and resource availability depends on the installed distribution and project.
+Editing, syntax highlighting, PDF rendering (`hayro`), SyncTeX indexing, and Git source control (`git2`) all run natively in Rust without Electron, Chromium, or Node.js. TeX package and resource availability depends on the installed distribution and project.
 
 ## Work in a project
 
@@ -99,10 +98,10 @@ Install [Git](https://git-scm.com/downloads) for your operating system. Open a p
 ## Package and test
 
 ```sh
-pnpm test
-pnpm package
+cargo test
+node desktop/package.mjs
 ```
 
-The portable app is written to `ide/release/` for the host OS and CPU. Run `tex-draftroom` on Linux, open the app bundle on macOS, or launch `tex-draftroom.exe` on Windows. Keep the executable with the rest of the bundle. Packaging downloads the pinned TinyTeX runtime, installs additional TeX packages, and builds a portable Perl runtime on Linux and macOS. Package on the target OS and CPU. Windows packages are unsigned and macOS packages are ad-hoc signed.
+The portable app is written to `ide/release/` for the host OS and CPU. Run `tex-draftroom` on Linux, open the app bundle on macOS, or launch `tex-draftroom.exe` on Windows. Keep the executable with the rest of the bundle. Packaging compiles the release Rust binary, stages the trimmed TinyTeX runtime, installs additional TeX packages, and builds a portable Perl runtime on Linux and macOS. Package on the target OS and CPU. Windows packages are unsigned and macOS packages are ad-hoc signed.
 
-The workspace integration test uses an installed TeX distribution to check building, SyncTeX, and diagnostic recovery. Release builds also test the packaged toolchain with no system TeX on the search path.
+The workspace integration tests check native building, in-memory SyncTeX, pure-Rust PDF rendering, Git source control, and diagnostic recovery. Release builds also run `tex-draftroom --verify-bundled-tex` and `tex-draftroom --smoke-test` with no system TeX on the search path.
