@@ -4,7 +4,7 @@ Open a LaTeX project folder, edit its source, and compile a PDF offline with the
 
 ## Download and install
 
-Choose the package for your operating system and CPU. Each installer includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. Compare the SHA-256 digest of your download with its entry in `SHA256SUMS`. [IDE v0.4.0 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.4.0)
+Choose the package for your operating system and CPU. Each installer includes pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and SyncTeX. Compare the SHA-256 digest of your download with its entry in `SHA256SUMS`. [IDE v0.5.0 downloads and checksums](https://github.com/adnan343/tex-draftroom/releases/tag/ide-v0.5.0)
 
 ### Linux x64
 
@@ -21,9 +21,9 @@ Run the command for your distribution from the directory containing the download
 
 | Distribution | Command |
 | --- | --- |
-| Debian and Ubuntu | `sudo apt install ./tex-draftroom-ide-0.4.0-linux-amd64.deb` |
-| Fedora | `sudo dnf install ./tex-draftroom-ide-0.4.0-linux-x86_64.rpm` |
-| Arch Linux | `sudo pacman -U ./tex-draftroom-ide-0.4.0-linux-x86_64.pkg.tar.zst` |
+| Debian and Ubuntu | `sudo apt install ./tex-draftroom-ide-0.5.0-linux-amd64.deb` |
+| Fedora | `sudo dnf install ./tex-draftroom-ide-0.5.0-linux-x86_64.rpm` |
+| Arch Linux | `sudo pacman -U ./tex-draftroom-ide-0.5.0-linux-x86_64.pkg.tar.zst` |
 
 Launch **TeX Draftroom** from your application menu or run `tex-draftroom`.
 
@@ -35,7 +35,7 @@ WINIT_UNIX_BACKEND=x11 tex-draftroom
 
 ### Windows 11 x64
 
-Run `tex-draftroom-ide-0.4.0-windows-x64-setup.exe` and follow the installer. Setup installs for your Windows account and adds a Start menu shortcut. The installer is unsigned.
+Run `tex-draftroom-ide-0.5.0-windows-x64-setup.exe` and follow the installer. Setup installs for your Windows account and adds a Start menu shortcut. The installer is unsigned.
 
 ### macOS 13 or later
 
