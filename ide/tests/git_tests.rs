@@ -179,7 +179,9 @@ fn git_publishes_tracks_remotes_and_pulls_fast_forward_only() {
         .unwrap();
     assert_eq!(project.status().unwrap().upstream, "origin/review");
     assert_eq!(
-        fs::read_to_string(folder.join("review.tex")).unwrap(),
+        fs::read_to_string(folder.join("review.tex"))
+            .unwrap()
+            .replace("\r\n", "\n"),
         "Review comments\n"
     );
     project
@@ -195,7 +197,9 @@ fn git_publishes_tracks_remotes_and_pulls_fast_forward_only() {
     git_cmd(&other, &["push", "origin", "main"]);
     project.update(GitAction::Pull { remote: None }).unwrap();
     assert_eq!(
-        fs::read_to_string(folder.join("main.tex")).unwrap(),
+        fs::read_to_string(folder.join("main.tex"))
+            .unwrap()
+            .replace("\r\n", "\n"),
         "Collaborator revision\n"
     );
 
