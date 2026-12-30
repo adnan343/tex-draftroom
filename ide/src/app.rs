@@ -1,18 +1,20 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{
     Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
     mpsc::{self, Receiver, Sender},
 };
 use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, ColorImage, CornerRadius, FontId, Id, Key, KeyboardShortcut, Layout,
-    Modifiers, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Vec2, pos2,
-    vec2,
+    self, Align, Color32, ColorImage, CornerRadius, FontId, Galley, Id, Key, KeyboardShortcut,
+    Layout, Modifiers, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Vec2,
+    pos2, vec2,
 };
 
 use crate::builder::{BuildResult, Engine};
@@ -23,19 +25,35 @@ use crate::pdf::{PageMetrics, PdfDocument, RenderedPage};
 use crate::starter::{default_new_project_tex, ensure_example_project};
 use crate::synctex::ForwardResult;
 use crate::syntax::highlight_latex;
-use crate::theme::{Appearance, Palette, load_appearance, save_appearance, user_data_dir};
+use crate::theme::{
+    Appearance, Palette, configure_fonts, load_appearance, save_appearance, user_data_dir,
+};
 use crate::ui_git::SourceControlPanel;
 use crate::workspace::{
     Diagnostic, ProjectFile, TexOptions, ToolchainSource, Workspace, WorkspaceDescription,
     is_tex_source, system_has_full_tex, tex_platform, toolchain,
 };
 
+struct CachedGalley {
+    revision: u64,
+    wrap_bits: u32,
+    dark: bool,
+    is_latex: bool,
+    galley: Arc<Galley>,
+}
+
 struct Buffer {
     text: String,
     saved: String,
+    dirty: bool,
     revision: u64,
     outline_rev: u64,
     outline: Vec<OutlineItem>,
+    gutter_lines: usize,
+    gutter_digits: usize,
+    gutter_text: String,
+    cached_layout: Option<CachedGalley>,
+    cursor_cache: (u64, usize),
     cursor_line: usize,
     cursor_col: usize,
 }
@@ -43,19 +61,55 @@ struct Buffer {
 impl Buffer {
     fn new(text: String) -> Self {
         let outline = extract_outline(&text);
+        let line_count = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
+        let (gutter_digits, gutter_text) = build_gutter(line_count);
         Self {
             saved: text.clone(),
             text,
+            dirty: false,
             revision: 1,
             outline_rev: 1,
             outline,
+            gutter_lines: line_count,
+            gutter_digits,
+            gutter_text,
+            cached_layout: None,
+            cursor_cache: (0, 0),
             cursor_line: 1,
             cursor_col: 1,
         }
     }
 
+    #[inline]
     fn is_dirty(&self) -> bool {
-        self.text != self.saved
+        self.dirty
+    }
+
+    fn mark_changed(&mut self) {
+        self.revision += 1;
+        self.dirty = self.text != self.saved;
+        let line_count = memchr::memchr_iter(b'\n', self.text.as_bytes()).count() + 1;
+        if line_count != self.gutter_lines {
+            self.gutter_lines = line_count;
+            let (digits, text) = build_gutter(line_count);
+            self.gutter_digits = digits;
+            self.gutter_text = text;
+        }
+    }
+
+    fn mark_saved(&mut self, saved_text: String) {
+        self.saved = saved_text;
+        self.dirty = self.text != self.saved;
+    }
+
+    fn update_cursor(&mut self, char_idx: usize) {
+        if self.cursor_cache == (self.revision, char_idx) {
+            return;
+        }
+        let (l, c) = char_index_to_line_col(&self.text, char_idx);
+        self.cursor_line = l;
+        self.cursor_col = c;
+        self.cursor_cache = (self.revision, char_idx);
     }
 
     fn outline(&mut self) -> &[OutlineItem] {
@@ -65,6 +119,15 @@ impl Buffer {
         }
         &self.outline
     }
+}
+
+fn build_gutter(line_count: usize) -> (usize, String) {
+    let digits = line_count.to_string().len().max(3);
+    let mut gutter = String::with_capacity(line_count * (digits + 1));
+    for n in 1..=line_count {
+        let _ = writeln!(gutter, "{n:>digits$}");
+    }
+    (digits, gutter)
 }
 
 enum BuildStatusKind {
@@ -112,11 +175,13 @@ pub struct DraftroomApp {
     buffers: HashMap<String, Buffer>,
     tab_order: Vec<String>,
     collapsed_dirs: HashSet<String>,
+    file_tree: FileTreeNode,
 
     // Toolchain & Full TeX Live
     can_build: bool,
     tool_source: Option<ToolchainSource>,
     system_full_tex: bool,
+    system_full_tex_rx: Option<Receiver<bool>>,
     full_tex: Arc<FullTexInstaller>,
     full_tex_state: Arc<Mutex<FullTexState>>,
     show_full_tex_offer: bool,
@@ -138,9 +203,10 @@ pub struct DraftroomApp {
     find_query: String,
     pending_jump_line: Option<usize>,
 
-    // PDF preview state (pure-Rust hayro + GPU texture cache)
+    // PDF preview state (pure-Rust hayro + GPU texture cache + worker pool)
     pdf_doc: Option<Arc<PdfDocument>>,
     pdf_doc_id: u64,
+    latest_pdf_doc_id: Arc<AtomicU64>,
     pdf_metrics: Vec<PageMetrics>,
     pdf_textures: HashMap<(usize, u32), TextureHandle>,
     pdf_in_flight: HashSet<(usize, u32)>,
@@ -163,6 +229,7 @@ pub struct DraftroomApp {
 
 impl DraftroomApp {
     pub fn new(cc: &eframe::CreationContext<'_>, bundle_dir: Option<PathBuf>) -> Self {
+        configure_fonts(&cc.egui_ctx, bundle_dir.as_deref());
         let user_data = user_data_dir();
         let appearance = load_appearance(&user_data);
         let system_dark = cc.egui_ctx.global_style().visuals.dark_mode;
@@ -183,7 +250,19 @@ impl DraftroomApp {
         let tools = toolchain(&tex_options);
         let can_build = tools.can_build();
         let tool_source = tools.source;
-        let system_full_tex = system_has_full_tex(&tools);
+
+        // Probe Full TeX Live asynchronously so startup never blocks the first window frame
+        // on spawning `kpsewhich` or scanning `texlive.tlpdb`.
+        let (ft_probe_tx, ft_probe_rx) = mpsc::channel();
+        {
+            let tools_probe = tools.clone();
+            let ctx_probe = cc.egui_ctx.clone();
+            thread::spawn(move || {
+                let has_full = system_has_full_tex(&tools_probe);
+                let _ = ft_probe_tx.send(has_full);
+                ctx_probe.request_repaint();
+            });
+        }
 
         let full_tex_state = Arc::new(Mutex::new(FullTexState::default()));
         let fts_clone = full_tex_state.clone();
@@ -197,20 +276,41 @@ impl DraftroomApp {
             },
         ));
 
-        // Background PDF rasterization worker thread (zero UI jank!)
+        // Multi-threaded PDF rasterization worker pool with stale-job skipping
         let (pdf_tx, job_rx) = mpsc::channel::<(Arc<PdfDocument>, PdfRenderJob)>();
         let (done_tx, pdf_rx) = mpsc::channel::<PdfRenderDone>();
-        let ctx_pdf = cc.egui_ctx.clone();
-        thread::spawn(move || {
-            while let Ok((doc, job)) = job_rx.recv() {
-                let result = doc.render_page(job.page_index, job.scale);
-                let _ = done_tx.send(PdfRenderDone {
-                    doc_id: job.doc_id,
-                    result,
-                });
-                ctx_pdf.request_repaint();
-            }
-        });
+        let shared_job_rx = Arc::new(Mutex::new(job_rx));
+        let latest_pdf_doc_id = Arc::new(AtomicU64::new(0));
+        let worker_count = thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 4))
+            .unwrap_or(2);
+        for _ in 0..worker_count {
+            let rx = shared_job_rx.clone();
+            let tx = done_tx.clone();
+            let ctx_pdf = cc.egui_ctx.clone();
+            let latest_id = latest_pdf_doc_id.clone();
+            thread::spawn(move || {
+                loop {
+                    let next = {
+                        let guard = rx.lock().unwrap();
+                        guard.recv()
+                    };
+                    let Ok((doc, job)) = next else { break };
+                    // Immediately drop stale render jobs from superseded builds
+                    if job.doc_id != latest_id.load(Ordering::Relaxed) {
+                        continue;
+                    }
+                    let result = doc.render_page(job.page_index, job.scale);
+                    if job.doc_id == latest_id.load(Ordering::Relaxed) {
+                        let _ = tx.send(PdfRenderDone {
+                            doc_id: job.doc_id,
+                            result,
+                        });
+                        ctx_pdf.request_repaint();
+                    }
+                }
+            });
+        }
 
         let mut app = Self {
             user_data,
@@ -228,10 +328,12 @@ impl DraftroomApp {
             buffers: HashMap::new(),
             tab_order: Vec::new(),
             collapsed_dirs: HashSet::new(),
+            file_tree: FileTreeNode::default(),
 
             can_build,
             tool_source,
-            system_full_tex,
+            system_full_tex: false,
+            system_full_tex_rx: Some(ft_probe_rx),
             full_tex,
             full_tex_state,
             show_full_tex_offer: false,
@@ -261,6 +363,7 @@ impl DraftroomApp {
 
             pdf_doc: None,
             pdf_doc_id: 0,
+            latest_pdf_doc_id,
             pdf_metrics: Vec::new(),
             pdf_textures: HashMap::new(),
             pdf_in_flight: HashSet::new(),
@@ -288,21 +391,29 @@ impl DraftroomApp {
             Err(e) => app.notify(format!("Could not prepare Field Notes: {e}")),
         }
 
-        // Offer Full TeX Live once on first launch if bundled TeX is available and no full TeX is installed
-        if app.tex_options.bundle.is_some()
+        app
+    }
+
+    fn rebuild_file_tree(&mut self) {
+        self.file_tree = match &self.project {
+            Some(proj) => build_file_tree(&proj.files, self.root_file.as_deref()),
+            None => FileTreeNode::default(),
+        };
+    }
+
+    fn maybe_offer_full_tex(&mut self) {
+        if self.tex_options.bundle.is_some()
             && tex_platform().is_some()
-            && app.tool_source != Some(ToolchainSource::Managed)
-            && !app.system_full_tex
+            && self.tool_source != Some(ToolchainSource::Managed)
+            && !self.system_full_tex
         {
-            let marker = app.user_data.join("full-tex-offered");
+            let marker = self.user_data.join("full-tex-offered");
             if !marker.exists() {
-                let _ = fs::create_dir_all(&app.user_data);
+                let _ = fs::create_dir_all(&self.user_data);
                 let _ = fs::write(&marker, b"");
-                app.show_full_tex_offer = true;
+                self.show_full_tex_offer = true;
             }
         }
-
-        app
     }
 
     fn notify(&mut self, msg: impl Into<String>) {
@@ -357,6 +468,7 @@ impl DraftroomApp {
                             .map(|f| f.path.clone())
                     });
                     self.project = Some(desc);
+                    self.rebuild_file_tree();
                     *self.workspace.lock().unwrap() = Some(ws);
                     if let Some(f) = initial_file {
                         self.open_file(&f, None);
@@ -427,6 +539,7 @@ impl DraftroomApp {
             self.root_file = next.main.clone();
         }
         self.project = Some(next);
+        self.rebuild_file_tree();
         if self
             .active_file
             .as_ref()
@@ -501,7 +614,7 @@ impl DraftroomApp {
             ws.save(file, &text, Some(&expected))?;
         }
         if let Some(buf) = self.buffers.get_mut(file) {
-            buf.saved = text;
+            buf.mark_saved(text);
         }
         Ok(true)
     }
@@ -573,6 +686,7 @@ impl DraftroomApp {
     fn clear_preview(&mut self) {
         self.pdf_doc = None;
         self.pdf_doc_id += 1;
+        self.latest_pdf_doc_id.store(self.pdf_doc_id, Ordering::Relaxed);
         self.pdf_metrics.clear();
         self.pdf_textures.clear();
         self.pdf_in_flight.clear();
@@ -585,6 +699,7 @@ impl DraftroomApp {
     fn load_pdf(&mut self, bytes: Vec<u8>, sync: bool) -> Result<(), String> {
         let doc = Arc::new(PdfDocument::from_bytes(bytes)?);
         self.pdf_doc_id += 1;
+        self.latest_pdf_doc_id.store(self.pdf_doc_id, Ordering::Relaxed);
         self.pdf_metrics = doc.all_metrics().to_vec();
         self.pdf_current_page = self.pdf_current_page.clamp(1, doc.num_pages());
         self.pdf_textures.clear();
@@ -743,7 +858,14 @@ impl DraftroomApp {
             }
         }
 
-        // 3. Poll Full TeX completion
+        // 3. Poll async system Full TeX Live detection & Full TeX completion
+        if let Some(rx) = &self.system_full_tex_rx {
+            if let Ok(has_full) = rx.try_recv() {
+                self.system_full_tex = has_full;
+                self.system_full_tex_rx = None;
+                self.maybe_offer_full_tex();
+            }
+        }
         let ft_phase = self.full_tex_state.lock().unwrap().phase.clone();
         if ft_phase == InstallPhase::Complete && self.tool_source != Some(ToolchainSource::Managed) {
             self.refresh_tools();
@@ -975,11 +1097,10 @@ impl DraftroomApp {
                     .id_salt("sidebar_files")
                     .max_height(files_height)
                     .show(ui, |ui| {
-                        if let Some(proj) = &self.project {
-                            let tree = build_file_tree(&proj.files, self.root_file.as_deref());
+                        if self.project.is_some() {
                             render_file_tree_node(
                                 ui,
-                                &tree,
+                                &self.file_tree,
                                 self.active_file.as_deref(),
                                 &mut self.collapsed_dirs,
                                 &p,
@@ -1007,15 +1128,14 @@ impl DraftroomApp {
                     .id_salt("sidebar_outline")
                     .max_height(outline_height)
                     .show(ui, |ui| {
-                        if let Some(active) = self.active_file.clone() {
-                            if let Some(buf) = self.buffers.get_mut(&active) {
-                                let items: Vec<OutlineItem> = buf.outline().to_vec();
-                                for item in items {
+                        if let Some(active) = self.active_file.as_deref() {
+                            if let Some(buf) = self.buffers.get_mut(active) {
+                                for item in buf.outline() {
                                     let indent = if item.nested { 14.0 } else { 0.0 };
                                     ui.horizontal(|ui| {
                                         ui.add_space(indent);
                                         ui.label(
-                                            RichText::new(&item.index_label)
+                                            RichText::new(item.index_label.as_ref())
                                                 .monospace()
                                                 .size(10.5)
                                                 .color(p.muted),
@@ -1223,9 +1343,7 @@ impl DraftroomApp {
 
                     if let Some(buf) = self.buffers.get_mut(&active) {
                         let font_size = 13.5;
-                        let line_count = buf.text.bytes().filter(|&b| b == b'\n').count() + 1;
-                        let gutter_digits = line_count.to_string().len().max(3);
-                        let gutter_width = (gutter_digits as f32) * 8.5 + 14.0;
+                        let gutter_width = (buf.gutter_digits as f32) * 8.5 + 14.0;
                         let jump_line = self.pending_jump_line.take();
 
                         let mut scroll = ScrollArea::vertical().id_salt(("editor_scroll", &active));
@@ -1236,15 +1354,11 @@ impl DraftroomApp {
 
                         scroll.show(ui, |ui| {
                             ui.horizontal_top(|ui| {
-                                // Line number gutter
-                                let mut gutter = String::with_capacity(line_count * 5);
-                                for n in 1..=line_count {
-                                    gutter.push_str(&format!("{n:>gutter_digits$}\n"));
-                                }
+                                // Cached line number gutter (zero per-frame allocations)
                                 ui.add_sized(
                                     Vec2::new(gutter_width, ui.available_height()),
                                     egui::Label::new(
-                                        RichText::new(gutter)
+                                        RichText::new(&buf.gutter_text)
                                             .monospace()
                                             .size(font_size)
                                             .color(p.muted),
@@ -1252,10 +1366,22 @@ impl DraftroomApp {
                                     .selectable(false),
                                 );
 
-                                // Syntax-highlighted code editor
+                                // Cached syntax-highlighted layout: O(1) Arc clone when text/width/theme unchanged
                                 let palette_copy = p;
+                                let rev = buf.revision;
+                                let cached_slot = &mut buf.cached_layout;
                                 let mut layouter =
                                     move |ui: &egui::Ui, buf_str: &dyn egui::TextBuffer, wrap_w: f32| {
+                                        let wrap_bits = wrap_w.to_bits();
+                                        if let Some(ref c) = *cached_slot {
+                                            if c.revision == rev
+                                                && c.wrap_bits == wrap_bits
+                                                && c.dark == palette_copy.dark
+                                                && c.is_latex == is_latex
+                                            {
+                                                return Arc::clone(&c.galley);
+                                            }
+                                        }
                                         let job = highlight_latex(
                                             buf_str.as_str(),
                                             is_latex,
@@ -1263,7 +1389,15 @@ impl DraftroomApp {
                                             wrap_w,
                                             font_size,
                                         );
-                                        ui.fonts_mut(|f| f.layout_job(job))
+                                        let galley = ui.fonts_mut(|f| f.layout_job(job));
+                                        *cached_slot = Some(CachedGalley {
+                                            revision: rev,
+                                            wrap_bits,
+                                            dark: palette_copy.dark,
+                                            is_latex,
+                                            galley: Arc::clone(&galley),
+                                        });
+                                        galley
                                     };
 
                                 let output = egui::TextEdit::multiline(&mut buf.text)
@@ -1276,13 +1410,11 @@ impl DraftroomApp {
                                     .show(ui);
 
                                 if output.response.changed() {
-                                    buf.revision += 1;
+                                    buf.mark_changed();
                                 }
                                 if let Some(range) = output.cursor_range {
                                     let char_idx: usize = range.primary.index.into();
-                                    let (l, c) = char_index_to_line_col(&buf.text, char_idx);
-                                    buf.cursor_line = l;
-                                    buf.cursor_col = c;
+                                    buf.update_cursor(char_idx);
                                 }
                             });
                         });
@@ -1659,6 +1791,7 @@ impl DraftroomApp {
                                 let mut selected = self.root_file.as_deref() == Some(tf.as_str());
                                 if ui.selectable_label(selected, tf).clicked() {
                                     self.root_file = Some(tf.clone());
+                                    self.rebuild_file_tree();
                                     selected = true;
                                 }
                                 let _ = selected;
@@ -2018,6 +2151,7 @@ impl DraftroomApp {
                     self.root_file = desc.main.clone();
                 }
                 self.project = Some(desc);
+                self.rebuild_file_tree();
                 self.open_file(&file.replace('\\', "/"), None);
             }
             Err(e) => self.notify(e),
@@ -2334,6 +2468,21 @@ fn render_file_tree_node(
 }
 
 fn char_index_to_line_col(text: &str, char_idx: usize) -> (usize, usize) {
+    // Fast byte-level scan for ASCII prefix; falls back cleanly on multibyte UTF-8.
+    let bytes = text.as_bytes();
+    if bytes.is_ascii() {
+        let end = char_idx.min(bytes.len());
+        let prefix = &bytes[..end];
+        let mut line = 1usize;
+        let mut last_nl = 0usize;
+        let mut pos = 0usize;
+        while let Some(off) = memchr::memchr(b'\n', &prefix[pos..]) {
+            line += 1;
+            pos += off + 1;
+            last_nl = pos;
+        }
+        return (line, end - last_nl + 1);
+    }
     let mut line = 1usize;
     let mut col = 1usize;
     for (i, ch) in text.chars().enumerate() {

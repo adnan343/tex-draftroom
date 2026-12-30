@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, chmod, copyFile, cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
@@ -27,7 +27,32 @@ const libcryptSource = 'https://github.com/besser82/libxcrypt/releases/download/
 const libcryptHash = '80304b9c306ea799327f01d9a7549bdb28317789182631f1b54f4511b4206dd6';
 const repository = 'https://ctan.math.illinois.edu/systems/texlive/tlnet';
 const extraPackages = ['ieeetran', 'libertinus', 'libertinus-type1', 'marvosym', 'pgfplots', 'synctex'];
-const trimVersion = 'trim-v3';
+const trimVersion = 'trim-v6';
+
+const optionalTinyTexPackages = [
+  'roboto', 'libertine', 'tex-gyre', 'newtx', 'stix', 'tipa', 'ucs', 'mhchem',
+  'koma-script', 'xypic', 'doclicense', 'fontawesome5', 'palatino', 'ncntrsbk',
+  'apacite', 'polyglossia', 'inconsolata', 'revtex4-1', 'latex-lab', 'latexindent',
+  'ae', 'memoir', 'lipsum', 'charter', 'langsci', 'achemso', 'fmtcount', 'ntgclass',
+  'fpl', 'ly1', 'eurosym', 'datetime', 'mdframed', 'catoptions', 'mathalpha',
+  'urlbst', 'ltxkeys', 'texcount', 'babel-french', 'colorprofiles', 'zapfchan',
+  'luamml', 'extsizes', 'tabu', 'esvect', 'tikzfill', 'mnras', 'tufte-latex',
+  'thumbpdf', 'xwatermark', 'bookman', 'avantgar', 'mathpazo', 'chemgreek',
+  'chemformula'
+];
+
+const keptBabelLocales = new Set([
+  'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'no', 'fi', 'cs', 'ru', 'el', 'tr', 'la'
+]);
+
+const keptBiblatexLbx = new Set([
+  'english', 'american', 'british', 'australian', 'canadian', 'newzealand', 'ukenglish', 'usenglish',
+  'german', 'ngerman', 'austrian', 'naustrian', 'swissgerman', 'nswissgerman',
+  'french', 'spanish', 'italian', 'portuguese', 'brazilian', 'dutch', 'polish',
+  'swedish', 'danish', 'norwegian', 'nynorsk', 'finnish', 'czech', 'russian', 'greek', 'turkish', 'latin'
+]);
+
+const keptPerlUnicoreLib = new Set(['Perl', 'Gc']);
 
 function run(program, args, options = {}) {
   execFileSync(program, args, { stdio: 'inherit', windowsHide: true, ...options });
@@ -72,7 +97,6 @@ async function buildPerl(directory, destination) {
     for (const file of ['Artistic', 'Copying']) {
       await copyFile(join(source, file), join(destination, 'perl', file));
     }
-    await copyFile(archive, join(destination, 'perl', perlName));
     if (process.platform === 'linux') {
       await buildLibcrypt(directory, destination, join(prefix, 'bin', 'perl'));
     }
@@ -122,39 +146,89 @@ async function removeMatchingFiles(directory, predicate) {
 }
 
 /**
- * Losslessly trims non-runtime bloat from the staged TinyTeX tree (docs, dtx sources,
- * AFM font metrics, remote CTAN catalog caches, unused Perl POD/tests/CJK Encode tables,
- * and unused plain/DVI format files) while keeping all LaTeX engines, packages, fonts,
- * tlmgr metadata, and license/source notices intact.
+ * Trims non-runtime bloat and optional niche font/class packages from the staged TinyTeX tree
+ * while keeping pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, SyncTeX, latexmk, tlmgr,
+ * Field Notes, Beamer, IEEEtran, pgfplots, and common scientific article packages working offline.
+ * All removed TeX Live packages remain cleanly installable via Full TeX Live (`tlmgr`).
  */
 export async function trimTexTree(root, env) {
   const windows = process.platform === 'win32';
   const bin = join(root, 'bin', texPlatform);
 
-  // Remove optional 85 MB roboto font package if present (still available in Full TeX Live)
+  const runTlmgr = args => {
+    if (windows) {
+      const perlBin = join(root, 'tlpkg', 'tlperl', 'bin');
+      run(join(perlBin, 'perl.exe'), [join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl'), ...args], { env });
+    } else {
+      run(join(bin, 'tlmgr'), args, { env });
+    }
+  };
+
+  // Remove optional/niche TinyTeX packages cleanly via tlmgr so texlive.tlpdb stays consistent
+  try {
+    const tlpdb = await readFile(join(root, 'tlpkg', 'texlive.tlpdb'), 'utf8');
+    const installed = new Set();
+    for (const line of tlpdb.split(/\r?\n/)) {
+      if (line.startsWith('name ')) installed.add(line.slice(5).trim());
+    }
+    const toRemove = optionalTinyTexPackages.filter(pkg => installed.has(pkg));
+    if (toRemove.length > 0) {
+      runTlmgr(['remove', '--force', ...toRemove]);
+    }
+  } catch { /* ignore if tlmgr remove unavailable */ }
+
+  // Refresh font maps after removing optional font packages
   try {
     if (windows) {
       const perlBin = join(root, 'tlpkg', 'tlperl', 'bin');
-      run(join(perlBin, 'perl.exe'), [join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl'), 'remove', '--force', 'roboto'], { env });
+      run(join(perlBin, 'perl.exe'), [join(root, 'texmf-dist', 'scripts', 'texlive', 'updmap.pl'), '--sys'], { env });
     } else {
-      run(join(bin, 'tlmgr'), ['remove', '--force', 'roboto'], { env });
+      run(join(bin, 'updmap-sys'), [], { env });
     }
-  } catch { /* roboto already absent */ }
+  } catch { /* updmap optional */ }
 
-  // Remove documentation, dtx sources, unused AFM metrics, and Metafont sources
+  // Remove documentation, dtx sources, AFM/Metafont sources, unused DVI/plain formats, and stale caches
   for (const rel of [
     'texmf-dist/doc',
     'texmf-dist/source',
     'texmf-dist/fonts/afm',
     'texmf-dist/fonts/source',
+    'texmf-dist/fonts/pk',
+    'texmf-dist/fonts/type1/public/amsfonts/cyrillic',
+    'texmf-dist/fonts/tfm/public/amsfonts/cyrillic',
+    'texmf-dist/dvips',
+    'texmf-dist/tex/generic/pgf/graphdrawing',
+    'texmf-dist/tex/luatex/luaotfload/fontloader-reference.lua',
+    'texmf-dist/tex/luatex/luaotfload/luaotfload-characters.lua',
     'tlpkg/texlive-catalogue-only.tlpdb',
-    'texmf-var/web2c/luatex/dvilualatex.fmt',
-    'texmf-var/web2c/luatex/dviluatex.fmt',
-    'texmf-var/web2c/luatex/luatex.fmt',
+    'tlpkg/tlpobj',
+    'texmf-var/fonts/map/dvips',
+    'texmf-var/fonts/map/pdftex/updmap/pdftex_ndl14.map',
+    'texmf-var/web2c/luatex',
     'texmf-var/web2c/luahbtex/luahbtex.fmt',
-    'texmf-var/web2c/xetex/xetex.fmt'
+    'texmf-var/web2c/xetex/xetex.fmt',
+    'texmf-var/web2c/pdftex/latex.fmt',
+    'texmf-var/web2c/pdftex/pdftex.fmt',
+    'texmf-var/web2c/pdftex/pdfetex.fmt',
+    'texmf-var/web2c/pdftex/etex.fmt',
+    'texmf-var/web2c/tex',
+    'texmf-var/web2c/metafont',
+    'texmf-var/web2c/updmap.log',
+    'texmf-var/web2c/tlmgr-commands.log',
+    'texmf-var/web2c/tlmgr.log'
   ]) {
     await rm(join(root, rel), { recursive: true, force: true });
+  }
+
+  // Deduplicate pdftex_dl14.map -> pdftex.map on Unix
+  if (!windows) {
+    const pdftexMapDir = join(root, 'texmf-var', 'fonts', 'map', 'pdftex', 'updmap');
+    const dl14 = join(pdftexMapDir, 'pdftex_dl14.map');
+    const mainMap = join(pdftexMapDir, 'pdftex.map');
+    if (await access(mainMap).then(() => true, () => false)) {
+      await rm(dl14, { force: true });
+      await symlink('pdftex.map', dl14);
+    }
   }
 
   // Remove stale cached remote CTAN tlpdb files (keep local tlpkg/texlive.tlpdb!)
@@ -164,31 +238,168 @@ export async function trimTexTree(root, env) {
     }
   }
 
-  // Trim non-runtime Perl docs/tests/CJK encode modules & strip debug symbols on Linux
+  // Remove unpacked luaotfload fontloader source fragments already amalgamated into fontloader-20*.lua
+  const luaotfloadDir = join(root, 'texmf-dist', 'tex', 'luatex', 'luaotfload');
+  for (const entry of await readdir(luaotfloadDir).catch(() => [])) {
+    if (entry.startsWith('fontloader-') && entry.endsWith('.lua') &&
+        !/^fontloader-20\d\d-/.test(entry) && entry !== 'fontloader-basics-gen.lua') {
+      await rm(join(luaotfloadDir, entry), { force: true });
+    }
+  }
+
+  // Keep major Babel locales and drop ~250 exotic locale ini subdirs (restored by Full TeX Live)
+  const babelLocaleDir = join(root, 'texmf-dist', 'tex', 'generic', 'babel', 'locale');
+  for (const entry of await readdir(babelLocaleDir, { withFileTypes: true }).catch(() => [])) {
+    if (entry.isDirectory() && !keptBabelLocales.has(entry.name)) {
+      await rm(join(babelLocaleDir, entry.name), { recursive: true, force: true });
+    }
+  }
+
+  // Keep major BibLaTeX localization files (restored by Full TeX Live)
+  const biblatexLbxDir = join(root, 'texmf-dist', 'tex', 'latex', 'biblatex', 'lbx');
+  for (const entry of await readdir(biblatexLbxDir).catch(() => [])) {
+    if (entry.endsWith('.lbx') && !keptBiblatexLbx.has(entry.slice(0, -4))) {
+      await rm(join(biblatexLbxDir, entry), { force: true });
+    }
+  }
+
+  // Trim non-Latin / exotic encodings and display weights of libertinus-type1 (keep T1/OT1/TS1 core)
+  const libertinusUnused = name =>
+    /(?:-(?:t2a|t2b|t2c|lgr|ly1|osf|tosf|sup|inf)|-sc-|Display|Semibold|Mono-(?:Bold|Italic))/.test(name);
+  for (const sub of [
+    'texmf-dist/fonts/type1/public/libertinus-type1',
+    'texmf-dist/fonts/tfm/public/libertinus-type1',
+    'texmf-dist/fonts/vf/public/libertinus-type1',
+    'texmf-dist/fonts/enc/dvips/libertinus-type1'
+  ]) {
+    await removeMatchingFiles(join(root, sub), name => libertinusUnused(name));
+  }
+  // Prune orphaned hashed `.enc` files in libertinus-type1 no longer referenced by kept `.pfb`/`.tfm`
+  try {
+    const keptPfb = new Set(await readdir(join(root, 'texmf-dist', 'fonts', 'type1', 'public', 'libertinus-type1')));
+    const keptTfm = new Set(await readdir(join(root, 'texmf-dist', 'fonts', 'tfm', 'public', 'libertinus-type1')));
+    const libMapPath = join(root, 'texmf-dist', 'fonts', 'map', 'dvips', 'libertinus-type1', 'libertinus.map');
+    const libMap = await readFile(libMapPath, 'utf8');
+    const usedEnc = new Set();
+    for (const line of libMap.split(/\r?\n/)) {
+      const m = line.match(/^(\S+)\s+.*<\[(\S+\.enc)\s+<(\S+\.pfb)/);
+      if (m && keptPfb.has(m[3]) && (keptTfm.has(m[1] + '.tfm') || keptTfm.has(m[1].replace(/--base$/, '') + '.tfm'))) {
+        usedEnc.add(m[2]);
+      }
+    }
+    if (usedEnc.size > 0) {
+      const encDir = join(root, 'texmf-dist', 'fonts', 'enc', 'dvips', 'libertinus-type1');
+      for (const entry of await readdir(encDir).catch(() => [])) {
+        if (entry.endsWith('.enc') && !usedEnc.has(entry)) {
+          await rm(join(encDir, entry), { force: true });
+        }
+      }
+    }
+  } catch { /* ignore if libertinus map absent */ }
+
+  // Trim rare Computer Modern display/novelty Type1 faces (keep all standard cmr/cmbx/cmti/cmsl/cmss/cmtt/cmmi/cmsy/cmex)
+  await removeMatchingFiles(join(root, 'texmf-dist', 'fonts', 'type1', 'public', 'amsfonts', 'cm'), name =>
+    /^(?:cmdunh|cmff|cmfi|cmfib|cmu10|cmvtt|cmtcsc)/.test(name)
+  );
+
+  // Trim niche Latin Modern Type1/TFM/OpenType novelty faces (keep all standard Roman/Bold/Italic/Slanted/Sans/Mono/Math)
+  await removeMatchingFiles(join(root, 'texmf-dist', 'fonts', 'type1', 'public', 'lm'), name =>
+    /^(?:lmdun|lmu10|lmssq|lmssdc|lmssdo|lmssbo|lmtk|lmtl|lmvt|lmtcs|lmcsco|lmbo|lmbxo|lmtto|lmro(?:5|6|7|8|9|12|17))/.test(name)
+  );
+  await removeMatchingFiles(join(root, 'texmf-dist', 'fonts', 'tfm', 'public', 'lm'), name =>
+    /^(?:t5|l7x|qx|cs|texnansi)-|(?:dunh|ssq|ssdc|vtt|vtk|vtl|tl|tk|tcsc|csco|bxo)/.test(name)
+  );
+  await removeMatchingFiles(join(root, 'texmf-dist', 'fonts', 'opentype', 'public', 'lm'), name =>
+    /^(?:lmromandunh|lmromanunsl|lmromandemi|lmmonocaps|lmmonolt|lmmonoprop|lmsansdemicond|lmsansquot|lmromanslant(?:7|8|9|12|17))/.test(name)
+  );
+
+  // Deduplicate luatex -> luahbtex symlink on Unix and drop compile-time/bitmap/plain-tex binaries
+  const ext = windows ? '.exe' : '';
+  for (const unusedBin of [
+    'teckit_compile', 'gftodvi', 'gftopk', 'gftype', 'pktogf', 'pktype', 'mft', 'afm2tfm', 'dvips', 'mf', 'mf-nowin', 'tex'
+  ]) {
+    await rm(join(bin, unusedBin + ext), { force: true });
+  }
   if (!windows) {
+    const luatexPath = join(bin, 'luatex');
+    const luahbtexPath = join(bin, 'luahbtex');
+    if (await access(luahbtexPath).then(() => true, () => false)) {
+      await rm(luatexPath, { force: true });
+      await symlink('luahbtex', luatexPath);
+    }
+  }
+
+  // Trim non-runtime Perl source tarball, compile-time CORE headers/libperl.a, docs, tests,
+  // and unused Unicode/Collate/Encode modules on Linux and macOS (arch-agnostic).
+  if (!windows) {
+    for (const entry of await readdir(join(root, 'perl')).catch(() => [])) {
+      if (entry.startsWith('perl-') && entry.endsWith('.tar.xz')) {
+        await rm(join(root, 'perl', entry), { force: true });
+      }
+    }
+
     const perlLibRoot = join(root, 'perl', 'lib');
     for (const ver of await readdir(perlLibRoot).catch(() => [])) {
       const verDir = join(perlLibRoot, ver);
-      for (const rel of [
-        'pod', 'Test', 'Test2', 'TAP', 'CPAN', 'CPAN.pm', 'ExtUtils', 'perl5db.pl',
-        join('x86_64-linux', 'auto', 'Encode', 'CN'),
-        join('x86_64-linux', 'auto', 'Encode', 'JP'),
-        join('x86_64-linux', 'auto', 'Encode', 'KR'),
-        join('x86_64-linux', 'auto', 'Encode', 'TW'),
-        join('x86_64-linux', 'Encode', 'CN'),
-        join('x86_64-linux', 'Encode', 'JP'),
-        join('x86_64-linux', 'Encode', 'KR'),
-        join('x86_64-linux', 'Encode', 'TW')
-      ]) {
+      const perlRemovals = [
+        'pods', 'Test', 'Test2', 'TAP', 'CPAN', 'CPAN.pm', 'ExtUtils', 'perl5db.pl',
+        'Module/CoreList', 'Module/CoreList.pm', 'Unicode/Collate', 'Unicode/Collate.pm',
+        'Pod/Perldoc', 'Pod/Perldoc.pm', 'Pod/Html', 'Pod/Html.pm', 'Pod/Man.pm',
+        'Math', 'B', 'DBM_Filter', 'DBM_Filter.pm', 'Memoize', 'Memoize.pm', 'SelfLoader.pm',
+        'unicore/TestNorm.pl', 'unicore/Name.pl', 'unicore/UCD.pl', 'unicore/lib/In',
+        'unicore/To/NFKCCF.pl', 'unicore/To/NFKCSCF.pl', 'unicore/To/kEHDesc.pl'
+      ];
+      // Lowercase `pod/` holds 10 MB of Perl docs on case-sensitive Linux; never run on case-insensitive macOS (`Pod/` holds Pod::Usage!)
+      if (process.platform === 'linux') {
+        perlRemovals.push('pod');
+      }
+      for (const rel of perlRemovals) {
         await rm(join(verDir, rel), { recursive: true, force: true });
+      }
+      // Trim esoteric unicore property/script tables (keep Perl/Gc classes + case folding)
+      const unicoreLib = join(verDir, 'unicore', 'lib');
+      for (const entry of await readdir(unicoreLib, { withFileTypes: true }).catch(() => [])) {
+        if (entry.isDirectory() && !keptPerlUnicoreLib.has(entry.name)) {
+          await rm(join(unicoreLib, entry.name), { recursive: true, force: true });
+        }
+      }
+      await removeMatchingFiles(join(verDir, 'unicore', 'To'), name =>
+        !/^(?:Lower|Upper|Title|Fold|_Perl)/.test(name)
+      );
+
+      // Discover platform arch subdirectory dynamically (works on Linux x86_64 and macOS arm64/x64)
+      for (const sub of await readdir(verDir, { withFileTypes: true }).catch(() => [])) {
+        if (!sub.isDirectory()) continue;
+        const archDir = join(verDir, sub.name);
+        if (!(await access(join(archDir, 'Config.pm')).then(() => true, () => false))) continue;
+        for (const rel of [
+          'CORE', 'Devel', 'B', 'B.pm', 'Math', '.packlist',
+          join('Unicode', 'Collate'), join('Unicode', 'Collate.pm'),
+          'SDBM_File.pm', 'Opcode.pm',
+          join('Time', 'Piece.pm'), join('Time', 'Seconds.pm'),
+          join('IPC', 'SysV.pm'), join('IPC', 'Msg.pm'), join('IPC', 'Semaphore.pm'), join('IPC', 'SharedMem.pm'),
+          join('auto', 'Unicode', 'Collate'), join('auto', 'B'), join('auto', 'Math'), join('auto', 'Devel'),
+          join('auto', 're'), join('auto', 'SDBM_File'), join('auto', 'Opcode'),
+          join('auto', 'Time', 'Piece'), join('auto', 'IPC', 'SysV'),
+          join('auto', 'Compress', 'Raw', 'Bzip2'),
+          join('auto', 'Encode', 'Byte'), join('Encode', 'Byte.pm'),
+          join('auto', 'Encode', 'CN'), join('auto', 'Encode', 'JP'),
+          join('auto', 'Encode', 'KR'), join('auto', 'Encode', 'TW'),
+          join('auto', 'Encode', 'EBCDIC'), join('auto', 'Encode', 'Symbol'),
+          join('Encode', 'CN'), join('Encode', 'JP'),
+          join('Encode', 'KR'), join('Encode', 'TW'),
+          join('Encode', 'EBCDIC'), join('Encode', 'Symbol')
+        ]) {
+          await rm(join(archDir, rel), { recursive: true, force: true });
+        }
       }
       await removeMatchingFiles(verDir, name => name.endsWith('.pod'));
     }
 
-    // Remove duplicate perl5.x binary copy and unused pod* scripts; strip perl executable + .so modules
+    // Remove duplicate perl5.x binary copy and unused dev/pod scripts; strip perl + .so on Linux
     const perlBinDir = join(root, 'perl', 'bin');
     for (const entry of await readdir(perlBinDir).catch(() => [])) {
-      if (/^(?:perl5\.|pod|perldoc|perlbug|perlthanks|h2|c2ph|pstruct|xsubpp|prove|ptar|instmodsh|json_pp|libnetcfg|enc|corelist|cpan)/.test(entry)) {
+      if (/^(?:perl5\.|pod|perldoc|perlbug|perlthanks|h2|c2ph|pstruct|xsubpp|prove|ptar|instmodsh|json_pp|libnetcfg|enc|corelist|cpan|zipdetails|splain|shasum|streamzip|pl2pm)/.test(entry)) {
         await rm(join(perlBinDir, entry), { force: true });
       }
     }
@@ -312,7 +523,7 @@ export async function stageBundledTex() {
       'Package repository: ' + repository,
       ...(process.platform === 'darwin' ? ['The TeX Live package manager was updated before adding packages.'] : []),
       windows ? 'The Windows Perl runtime is supplied by TeX Live.' :
-        'The Perl ' + perlVersion + ' source archive and its license notices are in the perl directory.',
+        'The Perl ' + perlVersion + ' license notices (Artistic and Copying) are in the perl directory. Upstream source: ' + perlSource + ' (SHA-256: ' + perlHash + ').',
       ...(linux ? ['The libxcrypt source archive and license notices are in the linux-compat directory.'] : []),
       ''
     ].join('\n'));

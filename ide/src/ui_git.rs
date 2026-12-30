@@ -1,5 +1,8 @@
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::{
+    Arc,
+    mpsc::{self, Receiver},
+};
 use std::thread;
 
 use eframe::egui::{self, Color32, RichText, ScrollArea, Vec2};
@@ -32,14 +35,15 @@ pub struct SourceControlPanel {
     pub open: bool,
     pub running: bool,
     root_folder: Option<PathBuf>,
-    state: Option<GitStatus>,
+    git: Option<Arc<ProjectGit>>,
+    state: Option<Arc<GitStatus>>,
     feedback: String,
     feedback_error: bool,
     history_view: bool,
     selected_branch_ref: String,
     selected_remote: String,
     selection: Option<DiffSelection>,
-    diff_text: String,
+    diff_lines: Vec<String>,
     diff_request_id: u64,
     commit_message: String,
     new_branch_name: String,
@@ -56,6 +60,7 @@ impl Default for SourceControlPanel {
             open: false,
             running: false,
             root_folder: None,
+            git: None,
             state: None,
             feedback: String::new(),
             feedback_error: false,
@@ -63,7 +68,7 @@ impl Default for SourceControlPanel {
             selected_branch_ref: String::new(),
             selected_remote: String::new(),
             selection: None,
-            diff_text: "Select a file or commit to see its diff.".into(),
+            diff_lines: vec!["Select a file or commit to see its diff.".into()],
             diff_request_id: 0,
             commit_message: String::new(),
             new_branch_name: String::new(),
@@ -78,13 +83,14 @@ impl Default for SourceControlPanel {
 
 impl SourceControlPanel {
     pub fn reset(&mut self, folder: Option<PathBuf>) {
+        self.git = folder.as_ref().map(|f| Arc::new(ProjectGit::new(f)));
         self.root_folder = folder;
         self.state = None;
         self.feedback.clear();
         self.feedback_error = false;
         self.history_view = false;
         self.selection = None;
-        self.diff_text = "Select a file or commit to see its diff.".into();
+        self.diff_lines = vec!["Select a file or commit to see its diff.".into()];
         self.commit_message.clear();
         self.new_branch_name.clear();
         self.remote_name = "origin".into();
@@ -92,6 +98,9 @@ impl SourceControlPanel {
     }
 
     pub fn open_panel(&mut self, ctx: &egui::Context, folder: PathBuf, has_unsaved: bool) {
+        if self.root_folder.as_ref() != Some(&folder) || self.git.is_none() {
+            self.git = Some(Arc::new(ProjectGit::new(&folder)));
+        }
         self.root_folder = Some(folder);
         self.open = true;
         self.run_op(ctx, None, has_unsaved);
@@ -149,7 +158,7 @@ impl SourceControlPanel {
                         if self.author_email.is_empty() {
                             self.author_email = st.email.clone();
                         }
-                        self.state = Some(st);
+                        self.state = Some(Arc::new(st));
                         if let Some(sel) = self.selection.clone() {
                             self.request_diff(ctx, sel);
                         }
@@ -160,10 +169,12 @@ impl SourceControlPanel {
                 }
                 GitReply::Diff { request_id, result } => {
                     if request_id == self.diff_request_id {
-                        self.diff_text = match result {
-                            Ok(patch) if !patch.is_empty() => patch,
-                            Ok(_) => "Git reported no line changes.".into(),
-                            Err(e) => e,
+                        self.diff_lines = match result {
+                            Ok(patch) if !patch.is_empty() => {
+                                patch.lines().take(4000).map(str::to_string).collect()
+                            }
+                            Ok(_) => vec!["Git reported no line changes.".into()],
+                            Err(e) => vec![e],
                         };
                     }
                 }
@@ -179,6 +190,10 @@ impl SourceControlPanel {
         let Some(folder) = self.root_folder.clone() else {
             return;
         };
+        let git = self
+            .git
+            .get_or_insert_with(|| Arc::new(ProjectGit::new(&folder)))
+            .clone();
         let needs_saved = matches!(
             action,
             Some(GitAction::Stage { .. } | GitAction::SwitchBranch { .. } | GitAction::Pull { .. })
@@ -216,7 +231,6 @@ impl SourceControlPanel {
         let ctx = ctx.clone();
 
         thread::spawn(move || {
-            let git = ProjectGit::new(&folder);
             let mut failure: Option<String> = None;
             let mut clear_msg = false;
             if let Some(act) = action {
@@ -266,10 +280,14 @@ impl SourceControlPanel {
         let Some(folder) = self.root_folder.clone() else {
             return;
         };
+        let git = self
+            .git
+            .get_or_insert_with(|| Arc::new(ProjectGit::new(&folder)))
+            .clone();
         self.diff_request_id += 1;
         let req_id = self.diff_request_id;
         self.selection = Some(sel.clone());
-        self.diff_text = "Loading diff…".into();
+        self.diff_lines = vec!["Loading diff…".into()];
 
         let (tx, rx) = mpsc::channel();
         // If no op is running, attach this receiver directly
@@ -278,7 +296,6 @@ impl SourceControlPanel {
         }
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let git = ProjectGit::new(&folder);
             let result = git.diff(&sel.area, &sel.path);
             let _ = tx.send(GitReply::Diff {
                 request_id: req_id,
@@ -737,27 +754,36 @@ impl SourceControlPanel {
                             ScrollArea::both()
                                 .id_salt("git_diff_scroll")
                                 .max_height(inspector_height - 32.0)
-                                .show(&mut cols[1], |ui| {
-                                    for line in self.diff_text.lines().take(4000) {
-                                        let (fg, bg) = if line.starts_with('+')
-                                            && !line.starts_with("+++")
-                                        {
-                                            (palette.active_ink, Some(palette.green_soft))
-                                        } else if line.starts_with('-') && !line.starts_with("---")
-                                        {
-                                            (palette.error, Some(palette.error_surface))
-                                        } else if line.starts_with("@@") {
-                                            (palette.syntax_name, None)
-                                        } else {
-                                            (palette.ink, None)
-                                        };
-                                        let mut rt = RichText::new(line).monospace().size(11.5).color(fg);
-                                        if let Some(bg_c) = bg {
-                                            rt = rt.background_color(bg_c);
+                                .show_rows(
+                                    &mut cols[1],
+                                    16.0,
+                                    self.diff_lines.len(),
+                                    |ui, row_range| {
+                                        for line in &self.diff_lines[row_range] {
+                                            let (fg, bg) = if line.starts_with('+')
+                                                && !line.starts_with("+++")
+                                            {
+                                                (palette.active_ink, Some(palette.green_soft))
+                                            } else if line.starts_with('-')
+                                                && !line.starts_with("---")
+                                            {
+                                                (palette.error, Some(palette.error_surface))
+                                            } else if line.starts_with("@@") {
+                                                (palette.syntax_name, None)
+                                            } else {
+                                                (palette.ink, None)
+                                            };
+                                            let mut rt = RichText::new(line)
+                                                .monospace()
+                                                .size(11.5)
+                                                .color(fg);
+                                            if let Some(bg_c) = bg {
+                                                rt = rt.background_color(bg_c);
+                                            }
+                                            ui.label(rt);
                                         }
-                                        ui.label(rt);
-                                    }
-                                });
+                                    },
+                                );
                         });
                     });
 

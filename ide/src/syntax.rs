@@ -4,7 +4,7 @@ use eframe::egui::{FontId, TextFormat};
 use crate::theme::Palette;
 
 /// Single-pass O(N) LaTeX syntax highlighter producing an `egui::text::LayoutJob`.
-/// Zero regex, zero allocations per token, matches TeX Draftroom's palette.
+/// Zero regex, fast ASCII scanning, matches TeX Draftroom's palette.
 pub fn highlight_latex(
     text: &str,
     is_latex: bool,
@@ -26,6 +26,9 @@ pub fn highlight_latex(
         job.append(text, 0.0, plain);
         return job;
     }
+
+    job.text.reserve(text.len());
+    job.sections.reserve((text.len() / 16).min(4096));
 
     let cmd_fmt = TextFormat {
         font_id: font.clone(),
@@ -70,9 +73,10 @@ pub fn highlight_latex(
         match b {
             b'%' => {
                 let start = i;
-                while i < len && bytes[i] != b'\n' {
-                    i += 1;
-                }
+                i = match memchr::memchr(b'\n', &bytes[i..]) {
+                    Some(nl) => i + nl,
+                    None => len,
+                };
                 job.append(&text[start..i], 0.0, comment_fmt.clone());
             }
             b'\\' => {
@@ -83,8 +87,9 @@ pub fn highlight_latex(
                         while i < len && (bytes[i].is_ascii_alphabetic() || bytes[i] == b'*') {
                             i += 1;
                         }
+                    } else if bytes[i] < 0x80 {
+                        i += 1;
                     } else {
-                        // Advance one UTF-8 char
                         let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
                         i += ch_len;
                     }
@@ -146,16 +151,25 @@ pub fn highlight_latex(
             }
             _ => {
                 let start = i;
-                let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
-                i += ch_len;
-                while i < len
-                    && !matches!(
-                        bytes[i],
-                        b'%' | b'\\' | b'$' | b'{' | b'}' | b'[' | b']' | b'&' | b'0'..=b'9'
-                    )
-                {
-                    let cl = text[i..].chars().next().map_or(1, char::len_utf8);
-                    i += cl;
+                if b < 0x80 {
+                    i += 1;
+                } else {
+                    i += text[i..].chars().next().map_or(1, char::len_utf8);
+                }
+                while i < len {
+                    let cur = bytes[i];
+                    if cur < 0x80 {
+                        if matches!(
+                            cur,
+                            b'%' | b'\\' | b'$' | b'{' | b'}' | b'[' | b']' | b'&' | b'0'..=b'9'
+                        ) {
+                            break;
+                        }
+                        i += 1;
+                    } else {
+                        // Valid UTF-8 continuation/lead bytes cannot be any ASCII delimiter
+                        i += 1;
+                    }
                 }
                 if bytes[start] != b' ' && bytes[start] != b'\t' {
                     after_env_cmd = false;

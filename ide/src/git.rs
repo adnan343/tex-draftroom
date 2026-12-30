@@ -3,19 +3,19 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use git2::{
-    BranchType, DiffFindOptions, DiffFormat, DiffOptions, Direction, IndexAddOption, Oid,
+    BranchType, Config, DiffFindOptions, DiffFormat, DiffOptions, Direction, IndexAddOption, Oid,
     Repository, Signature, Sort, Status, StatusOptions, StatusShow, build::CheckoutBuilder,
 };
-use serde::Serialize;
 
 use crate::workspace::{find_tool, hide_window, tool_environment};
 
 const MAX_PATCH_BYTES: usize = 256 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitChange {
     pub path: String,
     pub original: Option<String>,
@@ -23,7 +23,7 @@ pub struct GitChange {
     pub area: String, // "staged" | "working"
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitBranch {
     pub r#ref: String,
     pub name: String,
@@ -32,7 +32,7 @@ pub struct GitBranch {
     pub local: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitCommit {
     pub hash: String,
     pub subject: String,
@@ -40,7 +40,7 @@ pub struct GitCommit {
     pub date: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct GitStatus {
     pub state: String, // "ready" | "uninitialized" | "missing"
     pub root: Option<PathBuf>,
@@ -100,31 +100,68 @@ pub enum GitAction {
     Push { remote: Option<String> },
 }
 
+struct CachedCommit {
+    hash: String,
+    subject: String,
+    author: String,
+    timestamp: i64,
+}
+
+#[derive(Default)]
+struct GitCache {
+    repo: Option<(Repository, PathBuf)>,
+    history: Option<(Oid, usize, Vec<CachedCommit>)>,
+}
+
+fn ensure_repo_loaded(cache: &mut GitCache, folder: &Path) -> bool {
+    if let Some((ref repo, _)) = cache.repo {
+        if !repo.path().exists() {
+            cache.repo = None;
+            cache.history = None;
+        }
+    }
+    if cache.repo.is_none() {
+        let Ok(repo) = Repository::discover(folder) else {
+            return false;
+        };
+        let Some(workdir) = repo.workdir() else {
+            return false;
+        };
+        let root =
+            crate::workspace::canonical_path(workdir).unwrap_or_else(|_| workdir.to_path_buf());
+        cache.repo = Some((repo, root));
+    }
+    cache.repo.is_some()
+}
+
 /// Native in-process Git engine powered by libgit2 (`git2`) for sub-millisecond
 /// status, diffs, staging, commits, and branch switching, using system `git` CLI
 /// only for network fetch/pull/push so SSH agents and credential helpers work identically.
 pub struct ProjectGit {
     pub folder: PathBuf,
+    cache: Mutex<GitCache>,
 }
 
 impl ProjectGit {
     pub fn new(folder: impl AsRef<Path>) -> Self {
         let folder = crate::workspace::canonical_path(folder.as_ref())
             .unwrap_or_else(|_| folder.as_ref().to_path_buf());
-        Self { folder }
-    }
-
-    fn discover(&self) -> Option<(Repository, PathBuf)> {
-        let repo = Repository::discover(&self.folder).ok()?;
-        let workdir = repo.workdir()?;
-        let root = crate::workspace::canonical_path(workdir).unwrap_or_else(|_| workdir.to_path_buf());
-        Some((repo, root))
+        Self {
+            folder,
+            cache: Mutex::new(GitCache::default()),
+        }
     }
 
     pub fn status(&self) -> Result<GitStatus, String> {
-        let Some((repo, root)) = self.discover() else {
+        let mut guard = self.cache.lock().unwrap();
+        if !ensure_repo_loaded(&mut guard, &self.folder) {
             return Ok(GitStatus::uninitialized());
-        };
+        }
+        let GitCache {
+            repo: repo_slot,
+            history: history_cache,
+        } = &mut *guard;
+        let (repo, root) = repo_slot.as_ref().unwrap();
 
         let head_ref = repo.head().ok();
         let head_oid = head_ref.as_ref().and_then(|r| r.target());
@@ -143,42 +180,59 @@ impl ProjectGit {
             Err(_) => (String::new(), String::new()),
         };
 
-        let branches = list_branches(&repo)?;
+        // Snapshot repository config ONCE and parse identity, branch tracking, and remotes
+        // in a single pass (avoids libgit2's `repo.remotes()` and `branch.upstream()` re-opening config).
+        let cfg_snap = repo.config().and_then(|mut c| c.snapshot()).ok();
+        let parsed_cfg = parse_config_snapshot(cfg_snap.as_ref());
+        let branches = list_branches_with_cfg(repo, &parsed_cfg)?;
         let current_branch_meta = branches.iter().find(|b| b.r#ref == current_ref_name);
 
-        // Resolve upstream short name + ahead/behind counts
+        // Resolve upstream short name + ahead/behind counts without re-reading config
         let mut upstream = String::new();
         let mut ahead = 0usize;
         let mut behind = 0usize;
-        if !branch_name.is_empty() {
-            if let Ok(local_branch) = repo.find_branch(&branch_name, BranchType::Local) {
-                if let Ok(up) = local_branch.upstream() {
-                    if let Some(name) = up.name().ok().flatten() {
-                        upstream = name.to_string();
+        if let Some(meta) = current_branch_meta {
+            if let (Some(rem), Some(merge)) = (&meta.remote, &meta.target) {
+                let candidate_ref = if rem == "." {
+                    Some(merge.clone())
+                } else {
+                    merge
+                        .strip_prefix("refs/heads/")
+                        .map(|short| format!("refs/remotes/{rem}/{short}"))
+                };
+                let up_ref = candidate_ref
+                    .as_deref()
+                    .and_then(|r| repo.find_reference(r).ok())
+                    .or_else(|| {
+                        repo.find_branch(&branch_name, BranchType::Local)
+                            .ok()
+                            .and_then(|b| b.upstream().ok())
+                            .map(|u| u.into_reference())
+                    });
+                if let Some(up_r) = up_ref {
+                    if let Some(name) = up_r.name() {
+                        upstream = name
+                            .strip_prefix("refs/remotes/")
+                            .or_else(|| name.strip_prefix("refs/heads/"))
+                            .unwrap_or(name)
+                            .to_string();
                     }
-                    if let (Some(l_oid), Some(u_oid)) = (head_oid, up.get().target()) {
-                        if let Ok((a, b)) = repo.graph_ahead_behind(l_oid, u_oid) {
-                            ahead = a;
-                            behind = b;
+                    if let (Some(l_oid), Some(u_oid)) = (head_oid, up_r.target()) {
+                        if l_oid != u_oid {
+                            if let Ok((a, b)) = repo.graph_ahead_behind(l_oid, u_oid) {
+                                ahead = a;
+                                behind = b;
+                            }
                         }
                     }
                 }
             }
         }
 
-        let remotes = repo
-            .remotes()
-            .map(|arr| {
-                arr.iter()
-                    .flatten()
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-
-        let (author, email) = read_identity(&repo);
-        let changes = collect_changes(&repo)?;
-        let history = collect_history(&repo, head_oid, 40);
+        let remotes = parsed_cfg.remotes;
+        let (author, email) = (parsed_cfg.user_name, parsed_cfg.user_email);
+        let changes = collect_changes(repo)?;
+        let history = collect_history_cached(history_cache, repo, head_oid, 40);
 
         let name = root
             .file_name()
@@ -188,8 +242,8 @@ impl ProjectGit {
 
         Ok(GitStatus {
             state: "ready".into(),
-            parent: root != self.folder,
-            root: Some(root),
+            parent: *root != self.folder,
+            root: Some(root.clone()),
             name,
             head: head_str,
             branch: branch_name,
@@ -208,9 +262,11 @@ impl ProjectGit {
     }
 
     pub fn diff(&self, area: &str, path: &str) -> Result<String, String> {
-        let Some((repo, root)) = self.discover() else {
+        let mut guard = self.cache.lock().unwrap();
+        if !ensure_repo_loaded(&mut guard, &self.folder) {
             return Err("Open a Git repository first.".into());
-        };
+        }
+        let (repo, root) = guard.repo.as_ref().unwrap();
 
         if area == "commit" && is_oid_hex(path) {
             let oid = Oid::from_str(path).map_err(|_| "Invalid commit hash.".to_string())?;
@@ -249,7 +305,7 @@ impl ProjectGit {
             return Ok(out);
         }
 
-        let changes = collect_changes(&repo)?;
+        let changes = collect_changes(repo)?;
         let change = changes
             .iter()
             .find(|c| c.area == area && c.path == path)
@@ -311,86 +367,201 @@ impl ProjectGit {
     }
 
     pub fn update(&self, action: GitAction) -> Result<(), String> {
+        let mut guard = self.cache.lock().unwrap();
         if let GitAction::Init = action {
-            if self.discover().is_some() {
+            if ensure_repo_loaded(&mut guard, &self.folder) {
                 return Ok(());
             }
             let mut opts = git2::RepositoryInitOptions::new();
             opts.initial_head("main");
             Repository::init_opts(&self.folder, &opts)
                 .map_err(|e| format!("Could not initialize repository: {e}"))?;
+            guard.repo = None;
+            guard.history = None;
             return Ok(());
         }
 
-        let Some((mut repo, root)) = self.discover() else {
+        if !ensure_repo_loaded(&mut guard, &self.folder) {
             return Err("Open a Git repository first.".into());
-        };
-
-        match action {
-            GitAction::Init => unreachable!(),
-            GitAction::Stage { path } => stage_changes(&repo, path.as_deref()),
-            GitAction::Unstage { path } => unstage_changes(&repo, path.as_deref()),
-            GitAction::Commit { message } => commit_staged(&mut repo, &message),
-            GitAction::SaveIdentity { name, email } => save_identity(&repo, &name, &email),
-            GitAction::CreateBranch { name } => create_branch(&repo, &name),
-            GitAction::SwitchBranch { r#ref } => switch_branch(&repo, &r#ref),
-            GitAction::SaveRemote { name, url } => save_remote(&repo, &name, &url),
-            GitAction::Fetch { remote } => network_op(&repo, &root, "fetch", Some(&remote)),
-            GitAction::Pull { remote } => network_op(&repo, &root, "pull", remote.as_deref()),
-            GitAction::Push { remote } => network_op(&repo, &root, "push", remote.as_deref()),
         }
+        let (repo, root) = guard.repo.as_mut().unwrap();
+        let root_clone = root.clone();
+
+        let res = match action {
+            GitAction::Init => unreachable!(),
+            GitAction::Stage { path } => stage_changes(repo, path.as_deref()),
+            GitAction::Unstage { path } => unstage_changes(repo, path.as_deref()),
+            GitAction::Commit { message } => commit_staged(repo, &message),
+            GitAction::SaveIdentity { name, email } => save_identity(repo, &name, &email),
+            GitAction::CreateBranch { name } => create_branch(repo, &name),
+            GitAction::SwitchBranch { r#ref } => switch_branch(repo, &r#ref),
+            GitAction::SaveRemote { name, url } => save_remote(repo, &name, &url),
+            GitAction::Fetch { remote } => network_op(repo, &root_clone, "fetch", Some(&remote)),
+            GitAction::Pull { remote } => network_op(repo, &root_clone, "pull", remote.as_deref()),
+            GitAction::Push { remote } => network_op(repo, &root_clone, "push", remote.as_deref()),
+        };
+        if res.is_ok() {
+            guard.history = None;
+        }
+        res
     }
 }
 
-fn read_identity(repo: &Repository) -> (String, String) {
-    let Ok(cfg) = repo.config() else {
-        return (String::new(), String::new());
+fn collect_history_cached(
+    cache_slot: &mut Option<(Oid, usize, Vec<CachedCommit>)>,
+    repo: &Repository,
+    head_oid: Option<Oid>,
+    limit: usize,
+) -> Vec<GitCommit> {
+    let Some(oid) = head_oid else {
+        return Vec::new();
     };
-    let name = cfg.get_string("user.name").unwrap_or_default().trim().to_string();
-    let email = cfg.get_string("user.email").unwrap_or_default().trim().to_string();
-    (name, email)
-}
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
 
-fn list_branches(repo: &Repository) -> Result<Vec<GitBranch>, String> {
-    let mut out = Vec::new();
-    let cfg = repo.config().ok();
-    for pattern in ["refs/heads/*", "refs/remotes/*"] {
-        let refs = repo
-            .references_glob(pattern)
-            .map_err(|e| format!("Could not read branches: {e}"))?;
-        for r in refs.flatten() {
-            if r.kind() == Some(git2::ReferenceType::Symbolic) {
-                continue;
-            }
-            let Some(ref_name) = r.name() else { continue };
-            let (local, short_name) = if let Some(s) = ref_name.strip_prefix("refs/heads/") {
-                (true, s.to_string())
-            } else if let Some(s) = ref_name.strip_prefix("refs/remotes/") {
-                (false, s.to_string())
-            } else {
-                continue;
-            };
+    if let Some((cached_oid, cached_limit, ref commits)) = *cache_slot {
+        if cached_oid == oid && cached_limit == limit {
+            return commits
+                .iter()
+                .map(|c| GitCommit {
+                    hash: c.hash.clone(),
+                    subject: c.subject.clone(),
+                    author: c.author.clone(),
+                    date: relative_time(now - c.timestamp),
+                })
+                .collect();
+        }
+    }
 
-            let (remote, target) = if local {
-                let rem = cfg
-                    .as_ref()
-                    .and_then(|c| c.get_string(&format!("branch.{short_name}.remote")).ok());
-                let merge = cfg
-                    .as_ref()
-                    .and_then(|c| c.get_string(&format!("branch.{short_name}.merge")).ok());
-                (rem, merge)
-            } else {
-                (None, None)
-            };
-
-            out.push(GitBranch {
-                r#ref: ref_name.to_string(),
-                name: short_name,
-                remote,
-                target,
-                local,
+    let Ok(mut walk) = repo.revwalk() else {
+        return Vec::new();
+    };
+    let _ = walk.set_sorting(Sort::TIME);
+    if walk.push(oid).is_err() {
+        return Vec::new();
+    }
+    let mut raw = Vec::with_capacity(limit.min(40));
+    let mut out = Vec::with_capacity(limit.min(40));
+    for id in walk.take(limit).flatten() {
+        if let Ok(commit) = repo.find_commit(id) {
+            let hash = id.to_string();
+            let subject = commit.summary().unwrap_or("").to_string();
+            let author = commit.author().name().unwrap_or("").to_string();
+            let timestamp = commit.time().seconds();
+            out.push(GitCommit {
+                hash: hash.clone(),
+                subject: subject.clone(),
+                author: author.clone(),
+                date: relative_time(now - timestamp),
+            });
+            raw.push(CachedCommit {
+                hash,
+                subject,
+                author,
+                timestamp,
             });
         }
+    }
+    *cache_slot = Some((oid, limit, raw));
+    out
+}
+
+#[derive(Default)]
+struct ParsedGitConfig {
+    user_name: String,
+    user_email: String,
+    branch_remote: HashMap<String, String>,
+    branch_merge: HashMap<String, String>,
+    remotes: Vec<String>,
+}
+
+fn parse_config_snapshot(cfg: Option<&Config>) -> ParsedGitConfig {
+    let mut out = ParsedGitConfig::default();
+    let Some(cfg) = cfg else {
+        return out;
+    };
+    let mut remote_seen = HashMap::<String, ()>::new();
+    if let Ok(mut entries) = cfg.entries(None) {
+        while let Some(item) = entries.next() {
+            let Ok(entry) = item else { continue };
+            let Some(name) = entry.name() else { continue };
+            let Some(val) = entry.value() else { continue };
+            if name == "user.name" {
+                out.user_name = val.trim().to_string();
+            } else if name == "user.email" {
+                out.user_email = val.trim().to_string();
+            } else if let Some(rest) = name.strip_prefix("branch.") {
+                if let Some(branch) = rest.strip_suffix(".remote") {
+                    out.branch_remote.insert(branch.to_string(), val.to_string());
+                } else if let Some(branch) = rest.strip_suffix(".merge") {
+                    out.branch_merge.insert(branch.to_string(), val.to_string());
+                }
+            } else if let Some(rest) = name.strip_prefix("remote.") {
+                if let Some(rem) = rest
+                    .strip_suffix(".url")
+                    .or_else(|| rest.strip_suffix(".pushurl"))
+                    .or_else(|| rest.strip_suffix(".fetch"))
+                {
+                    if !rem.is_empty() && remote_seen.insert(rem.to_string(), ()).is_none() {
+                        out.remotes.push(rem.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn read_identity(repo: &Repository) -> (String, String) {
+    let cfg = repo.config().and_then(|mut c| c.snapshot()).ok();
+    let parsed = parse_config_snapshot(cfg.as_ref());
+    (parsed.user_name, parsed.user_email)
+}
+
+fn list_branches(repo: &Repository, cfg: Option<&Config>) -> Result<Vec<GitBranch>, String> {
+    let parsed = parse_config_snapshot(cfg);
+    list_branches_with_cfg(repo, &parsed)
+}
+
+fn list_branches_with_cfg(
+    repo: &Repository,
+    cfg: &ParsedGitConfig,
+) -> Result<Vec<GitBranch>, String> {
+    let mut out = Vec::new();
+    let refs = repo
+        .references()
+        .map_err(|e| format!("Could not read branches: {e}"))?;
+    for r in refs.flatten() {
+        if r.kind() == Some(git2::ReferenceType::Symbolic) {
+            continue;
+        }
+        let Some(ref_name) = r.name() else { continue };
+        let (local, short_name) = if let Some(s) = ref_name.strip_prefix("refs/heads/") {
+            (true, s.to_string())
+        } else if let Some(s) = ref_name.strip_prefix("refs/remotes/") {
+            (false, s.to_string())
+        } else {
+            continue;
+        };
+
+        let (remote, target) = if local {
+            (
+                cfg.branch_remote.get(&short_name).cloned(),
+                cfg.branch_merge.get(&short_name).cloned(),
+            )
+        } else {
+            (None, None)
+        };
+
+        out.push(GitBranch {
+            r#ref: ref_name.to_string(),
+            name: short_name,
+            remote,
+            target,
+            local,
+        });
     }
     out.sort_by(|a, b| a.r#ref.cmp(&b.r#ref));
     Ok(out)
@@ -403,6 +574,8 @@ fn collect_changes(repo: &Repository) -> Result<Vec<GitChange>, String> {
         .recurse_untracked_dirs(true)
         .include_ignored(false)
         .recurse_ignored_dirs(false)
+        .exclude_submodules(true)
+        .disable_pathspec_match(true)
         .renames_head_to_index(true)
         .no_refresh(false);
 
@@ -537,36 +710,6 @@ fn workdir_status_code(st: Status) -> Option<char> {
     } else {
         None
     }
-}
-
-fn collect_history(repo: &Repository, head_oid: Option<Oid>, limit: usize) -> Vec<GitCommit> {
-    let Some(oid) = head_oid else {
-        return Vec::new();
-    };
-    let Ok(mut walk) = repo.revwalk() else {
-        return Vec::new();
-    };
-    let _ = walk.set_sorting(Sort::TIME);
-    if walk.push(oid).is_err() {
-        return Vec::new();
-    }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-
-    let mut out = Vec::with_capacity(limit.min(40));
-    for id in walk.take(limit).flatten() {
-        if let Ok(commit) = repo.find_commit(id) {
-            out.push(GitCommit {
-                hash: id.to_string(),
-                subject: commit.summary().unwrap_or("").to_string(),
-                author: commit.author().name().unwrap_or("").to_string(),
-                date: relative_time(now - commit.time().seconds()),
-            });
-        }
-    }
-    out
 }
 
 fn relative_time(secs: i64) -> String {
@@ -806,7 +949,8 @@ fn create_branch(repo: &Repository, name: &str) -> Result<(), String> {
 }
 
 fn switch_branch(repo: &Repository, target_ref: &str) -> Result<(), String> {
-    let branches = list_branches(repo)?;
+    let cfg = repo.config().and_then(|mut c| c.snapshot()).ok();
+    let branches = list_branches(repo, cfg.as_ref())?;
     let branch = branches
         .iter()
         .find(|b| b.r#ref == target_ref)
@@ -878,7 +1022,8 @@ fn network_op(
     action: &str,
     remote: Option<&str>,
 ) -> Result<(), String> {
-    let branches = list_branches(repo)?;
+    let cfg = repo.config().and_then(|mut c| c.snapshot()).ok();
+    let branches = list_branches(repo, cfg.as_ref())?;
     let sym = repo
         .find_reference("HEAD")
         .ok()

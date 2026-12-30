@@ -39,13 +39,13 @@ Depends: libc6 (>= 2.34), libgl1, libegl1, libxkbcommon0, fontconfig, ca-certifi
 Description: Native Rust desktop LaTeX IDE with an integrated PDF preview
  Includes a compact TeX Live toolchain for compiling LaTeX projects offline.
 CONTROL
-dpkg-deb --root-owner-group -Zgzip -z6 --build "$tree" "$stem-linux-amd64.deb"
+dpkg-deb --root-owner-group -Zxz -z9 --build "$tree" "$stem-linux-amd64.deb"
 rm -r "$tree/DEBIAN"
 
 cat > "$work/tex-draftroom.spec" <<SPEC
 %global __os_install_post %{nil}
 %global _build_id_links none
-%global _binary_payload w7.zstdio
+%global _binary_payload w19.zstdio
 Name: tex-draftroom
 Version: $version
 Release: 1
@@ -93,6 +93,8 @@ docker run --rm \
   --volume "$tree:/payload:ro" \
   --workdir /build archlinux:base-devel bash -eu -c '
     useradd --uid "$1" builder
-    runuser -u builder -- env PKGEXT=.pkg.tar.zst makepkg --nodeps --noconfirm
+    cp /etc/makepkg.conf /tmp/makepkg.conf
+    echo "COMPRESSZST=(zstd -c -T0 -19 -)" >> /tmp/makepkg.conf
+    runuser -u builder -- env PKGEXT=.pkg.tar.zst makepkg --config /tmp/makepkg.conf --nodeps --noconfirm
   ' bash "$(id -u)"
 mv "$work/arch/tex-draftroom-$version-1-x86_64.pkg.tar.zst" "$stem-linux-x86_64.pkg.tar.zst"

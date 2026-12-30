@@ -85,7 +85,7 @@ async function packageMac(location, output) {
     run('ditto', [join(location, app), join(source, app)]);
     await symlink('/Applications', join(source, 'Applications'));
     run('hdiutil', ['create', '-ov', '-srcfolder', source, '-volname', 'TeX Draftroom',
-      '-fs', 'HFS+', '-format', 'UDZO', output]);
+      '-fs', 'HFS+', '-format', 'ULMO', output]);
     run('hdiutil', ['verify', output]);
     run('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', mount, output]);
     try {

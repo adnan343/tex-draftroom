@@ -1,11 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::process::Command;
+use std::sync::Arc;
 
-use eframe::egui::{self, Color32, CornerRadius, Stroke, Style, Visuals};
-use serde::{Deserialize, Serialize};
+use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Style, Visuals};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Appearance {
     System,
     Light,
@@ -238,5 +239,173 @@ impl Palette {
         };
         ctx.set_theme(theme);
         ctx.set_style_of(theme, style);
+    }
+}
+
+/// Load crisp native OS proportional and monospace fonts at runtime, eliminating
+/// ~670 KB of embedded TTF data from the binary while falling back to bundled
+/// TeX OpenType Latin Modern fonts on minimal container environments.
+pub fn configure_fonts(ctx: &egui::Context, bundle_dir: Option<&Path>) {
+    let mut fonts = FontDefinitions::empty();
+
+    let proportional = load_first_font(proportional_candidates(), Some("sans-serif"), bundle_dir, "lmsans10-regular.otf");
+    let monospace = load_first_font(monospace_candidates(), Some("monospace"), bundle_dir, "lmmono10-regular.otf");
+
+    if let Some(data) = proportional {
+        fonts.font_data.insert("ui_sans".into(), Arc::new(FontData::from_owned(data)));
+        fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .push("ui_sans".into());
+    }
+    if let Some(data) = monospace {
+        fonts.font_data.insert("ui_mono".into(), Arc::new(FontData::from_owned(data)));
+        fonts
+            .families
+            .entry(FontFamily::Monospace)
+            .or_default()
+            .push("ui_mono".into());
+        // Cross-fallback so missing glyphs still render
+        fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .push("ui_mono".into());
+    }
+    if fonts.font_data.contains_key("ui_sans") {
+        fonts
+            .families
+            .entry(FontFamily::Monospace)
+            .or_default()
+            .push("ui_sans".into());
+    }
+
+    if !fonts.font_data.is_empty() {
+        ctx.set_fonts(fonts);
+    }
+}
+
+fn load_first_font(
+    candidates: &[&str],
+    fc_pattern: Option<&str>,
+    bundle_dir: Option<&Path>,
+    lm_fallback: &str,
+) -> Option<Vec<u8>> {
+    for path in candidates {
+        if let Ok(bytes) = fs::read(path) {
+            if !bytes.is_empty() {
+                return Some(bytes);
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(pattern) = fc_pattern {
+        if let Ok(out) = Command::new("fc-match")
+            .args(["-f", "%{file}", pattern])
+            .output()
+        {
+            if out.status.success() {
+                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !p.is_empty() {
+                    if let Ok(bytes) = fs::read(&p) {
+                        if !bytes.is_empty() {
+                            return Some(bytes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = fc_pattern;
+
+    if let Some(bundle) = bundle_dir {
+        let p = bundle
+            .join("texmf-dist")
+            .join("fonts")
+            .join("opentype")
+            .join("public")
+            .join("lm")
+            .join(lm_fallback);
+        if let Ok(bytes) = fs::read(p) {
+            if !bytes.is_empty() {
+                return Some(bytes);
+            }
+        }
+    }
+    None
+}
+
+fn proportional_candidates() -> &'static [&'static str] {
+    #[cfg(target_os = "linux")]
+    {
+        &[
+            "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+            "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+            "/usr/share/fonts/cantarell/Cantarell-Regular.otf",
+            "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &[
+            "/System/Library/Fonts/SFNS.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/HelveticaNeue.ttc",
+        ]
+    }
+    #[cfg(target_os = "windows")]
+    {
+        &[
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+        ]
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        &[]
+    }
+}
+
+fn monospace_candidates() -> &'static [&'static str] {
+    #[cfg(target_os = "linux")]
+    {
+        &[
+            "/usr/share/fonts/google-noto/NotoSansMono-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+            "/usr/share/fonts/jetbrains-mono-fonts-all/JetBrainsMono-Regular.ttf",
+            "/usr/share/fonts/Adwaita/AdwaitaMono-Regular.ttf",
+            "/usr/share/fonts/truetype/hack/Hack-Regular.ttf",
+            "/usr/share/fonts/liberation-mono-fonts/LiberationMono-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+            "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &[
+            "/System/Library/Fonts/SFNSMono.ttf",
+            "/System/Library/Fonts/Menlo.ttc",
+            "/System/Library/Fonts/Monaco.ttf",
+        ]
+    }
+    #[cfg(target_os = "windows")]
+    {
+        &[
+            r"C:\Windows\Fonts\consola.ttf",
+            r"C:\Windows\Fonts\lucon.ttf",
+        ]
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        &[]
     }
 }

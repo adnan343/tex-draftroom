@@ -98,12 +98,27 @@ fn detect_bundled_tex() -> Option<PathBuf> {
 }
 
 fn load_window_icon() -> Option<eframe::egui::IconData> {
-    let decoded = image::load_from_memory(ICON_PNG).ok()?.to_rgba8();
-    let (width, height) = decoded.dimensions();
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(ICON_PNG));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let bytes = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => bytes.to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity(bytes.len() / 3 * 4);
+            for rgb in bytes.chunks_exact(3) {
+                out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+            out
+        }
+        _ => return None,
+    };
     Some(eframe::egui::IconData {
-        rgba: decoded.into_raw(),
-        width,
-        height,
+        rgba,
+        width: info.width,
+        height: info.height,
     })
 }
 
@@ -208,27 +223,51 @@ fn run_bench(git_repo: &Path) -> ExitCode {
     }
     let diag_ms = t0.elapsed().as_secs_f64() * 1000.0 / 1000.0;
 
-    let report = serde_json::json!({
-        "openMs": (open_ms * 1000.0).round() / 1000.0,
-        "refreshMs": (refresh_ms * 1000.0).round() / 1000.0,
-        "coldBuildMs": (cold_build_ms * 10.0).round() / 10.0,
-        "incrBuildMs": (incr_build_ms * 10.0).round() / 10.0,
-        "incrUsedFmt": b2.used_precompiled_fmt,
-        "noopBuildMs": (noop_build_ms * 1000.0).round() / 1000.0,
-        "synctexForwardMs": (fwd_ms * 10000.0).round() / 10000.0,
-        "synctexInverseMs": (inv_ms * 10000.0).round() / 10000.0,
-        "gitStatusMs": (git_status_ms * 1000.0).round() / 1000.0,
-        "outline5kLinesMs": (outline_ms * 10000.0).round() / 10000.0,
-        "outlineCount": outline_count,
-        "diagnosticsMs": (diag_ms * 10000.0).round() / 10000.0,
-        "pdfRenderPage1Ms": (pdf_render_ms * 100.0).round() / 100.0,
-        "pdfRenderPixels": [rendered.width, rendered.height],
-        "pdfBytes": pdf_bytes.len(),
-        "fwdResult": pos,
-        "invResult": inv
-    });
-    println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    let report = format!(
+        "{{\n  \"coldBuildMs\": {},\n  \"diagnosticsMs\": {},\n  \"fwdResult\": {{\n    \"page\": {},\n    \"x\": {},\n    \"y\": {}\n  }},\n  \"gitStatusMs\": {},\n  \"incrBuildMs\": {},\n  \"incrUsedFmt\": {},\n  \"invResult\": {{\n    \"column\": {},\n    \"file\": {},\n    \"line\": {}\n  }},\n  \"noopBuildMs\": {},\n  \"openMs\": {},\n  \"outline5kLinesMs\": {},\n  \"outlineCount\": {},\n  \"pdfBytes\": {},\n  \"pdfRenderPage1Ms\": {},\n  \"pdfRenderPixels\": [\n    {},\n    {}\n  ],\n  \"refreshMs\": {},\n  \"synctexForwardMs\": {},\n  \"synctexInverseMs\": {}\n}}",
+        (cold_build_ms * 10.0).round() / 10.0,
+        (diag_ms * 10000.0).round() / 10000.0,
+        pos.page,
+        pos.x,
+        pos.y,
+        (git_status_ms * 1000.0).round() / 1000.0,
+        (incr_build_ms * 10.0).round() / 10.0,
+        b2.used_precompiled_fmt,
+        inv.column,
+        json_str(&inv.file),
+        inv.line,
+        (noop_build_ms * 1000.0).round() / 1000.0,
+        (open_ms * 1000.0).round() / 1000.0,
+        (outline_ms * 10000.0).round() / 10000.0,
+        outline_count,
+        pdf_bytes.len(),
+        (pdf_render_ms * 100.0).round() / 100.0,
+        rendered.width,
+        rendered.height,
+        (refresh_ms * 1000.0).round() / 1000.0,
+        (fwd_ms * 10000.0).round() / 10000.0,
+        (inv_ms * 10000.0).round() / 10000.0,
+    );
+    println!("{report}");
     ExitCode::SUCCESS
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// Pure-Rust replacement for `test/verify-bundled-tex.mjs` — verifies offline bundled
@@ -355,8 +394,13 @@ fn run_smoke_test(evidence_dir: Option<&Path>) -> ExitCode {
     }
     let pdf = build.pdf.unwrap();
     let doc = PdfDocument::from_bytes(pdf.clone()).expect("parse pdf");
-    let p1 = doc.render_page(0, 1.5).expect("render page 1");
-    let p2 = doc.render_page(1, 1.5).expect("render page 2");
+    let cache = doc.new_render_cache();
+    let p1 = doc
+        .render_page_with_cache(0, 1.5, &cache)
+        .expect("render page 1");
+    let p2 = doc
+        .render_page_with_cache(1, 1.5, &cache)
+        .expect("render page 2");
     assert!(p1.width > 100 && p2.width > 100);
 
     let fwd = ws.forward("sections/observations.tex", 4, 7).expect("forward");
@@ -364,24 +408,30 @@ fn run_smoke_test(evidence_dir: Option<&Path>) -> ExitCode {
     assert_eq!(fwd.page, 2);
     assert_eq!(inv.file, "sections/observations.tex");
 
-    let result = serde_json::json!({
-        "platform": env::consts::OS,
-        "architecture": env::consts::ARCH,
-        "version": draftroom::version(),
-        "source": tools.source,
-        "previewPages": doc.num_pages(),
-        "syncTeX": true,
-        "firstLaunch": true,
-        "elapsedMs": (t0.elapsed().as_secs_f64() * 1000.0).round()
-    });
+    let source_json = tools
+        .source
+        .map(|s| json_str(s.as_str()))
+        .unwrap_or_else(|| "null".into());
+    let elapsed = (t0.elapsed().as_secs_f64() * 1000.0).round();
+    let result_compact = format!(
+        "{{\"architecture\":{},\"elapsedMs\":{elapsed},\"firstLaunch\":true,\"platform\":{},\"previewPages\":{},\"source\":{source_json},\"syncTeX\":true,\"version\":{}}}",
+        json_str(env::consts::ARCH),
+        json_str(env::consts::OS),
+        doc.num_pages(),
+        json_str(draftroom::version()),
+    );
     if let Some(dir) = evidence_dir {
+        let result_pretty = format!(
+            "{{\n  \"architecture\": {},\n  \"elapsedMs\": {elapsed},\n  \"firstLaunch\": true,\n  \"platform\": {},\n  \"previewPages\": {},\n  \"source\": {source_json},\n  \"syncTeX\": true,\n  \"version\": {}\n}}\n",
+            json_str(env::consts::ARCH),
+            json_str(env::consts::OS),
+            doc.num_pages(),
+            json_str(draftroom::version()),
+        );
         let _ = fs::create_dir_all(dir);
         let _ = fs::write(dir.join("Field Notes.pdf"), &pdf);
-        let _ = fs::write(
-            dir.join("result.json"),
-            serde_json::to_string_pretty(&result).unwrap() + "\n",
-        );
+        let _ = fs::write(dir.join("result.json"), result_pretty);
     }
-    println!("PASS: {}", serde_json::to_string(&result).unwrap());
+    println!("PASS: {result_compact}");
     ExitCode::SUCCESS
 }

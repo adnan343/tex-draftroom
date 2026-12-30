@@ -1,7 +1,7 @@
 %global __os_install_post %{nil}
 %global _build_id_links none
 %global debug_package %{nil}
-%global _binary_payload w7.zstdio
+%global _binary_payload w19.zstdio
 
 Name: tex-draftroom
 Version: @VERSION@

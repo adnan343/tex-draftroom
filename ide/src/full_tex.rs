@@ -10,8 +10,6 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
-
 use crate::workspace::{hide_window, portable_tex_environment, tex_platform};
 
 const REPOSITORY_PATH: &str = "/systems/texlive/tlnet";
@@ -26,8 +24,7 @@ const ARCHIVE_MIRROR: &str = "https://www.texlive.info/tlnet-archive/2026/12/10/
 const SEED_MARKER: &str = ".draftroom-bootstrap";
 const MANAGER_MARKER: &str = ".draftroom-tlmgr-pid";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallPhase {
     Idle,
     Preparing,
@@ -40,7 +37,7 @@ pub enum InstallPhase {
     Error,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct FullTexState {
     pub phase: InstallPhase,
     pub completed: Option<usize>,

@@ -1,19 +1,19 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use flate2::read::GzDecoder;
-use serde::Serialize;
+use rustc_hash::FxHashMap;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ForwardResult {
     pub page: usize,
     pub x: f64,
     pub y: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InverseResult {
     pub file: String,
     pub line: usize,
@@ -24,77 +24,77 @@ pub struct InverseResult {
 struct SyncBox {
     tag: u32,
     line: u32,
-    column: u32,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    d: f64,
+    column: u16,
     is_leaf: bool,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    d: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct LineAnchor {
-    page: usize,
-    x: f64,
-    y: f64,
+    page: u32,
+    x: f32,
+    y: f32,
     priority: u8,
 }
 
-/// Pure-Rust in-memory SyncTeX index parsed once per build from `.synctex.gz` or `.synctex`.
-/// Delivers ~1-5 microsecond forward and inverse searches without spawning `synctex` CLI.
+/// Pure-Rust in-memory SyncTeX index parsed once per build from `.synctex` or `.synctex.gz`.
+/// Delivers sub-microsecond forward and inverse searches without spawning `synctex` CLI.
 #[derive(Debug)]
 pub struct SyncTexIndex {
-    /// tag -> raw input path (normalized relative to build cwd / project root)
-    inputs: HashMap<u32, PathBuf>,
+    /// tag -> canonical input path
+    inputs: FxHashMap<u32, PathBuf>,
     /// canonical path -> all tags referencing it
-    path_to_tags: HashMap<PathBuf, Vec<u32>>,
+    path_to_tags: FxHashMap<PathBuf, Vec<u32>>,
     /// (tag, line) -> best forward anchor
-    by_tag_line: HashMap<(u32, u32), LineAnchor>,
+    by_tag_line: FxHashMap<(u32, u32), LineAnchor>,
     /// tag -> sorted line numbers present in this SyncTeX file
-    lines_by_tag: HashMap<u32, Vec<u32>>,
-    /// 0-indexed page -> boxes on that page
+    lines_by_tag: FxHashMap<u32, Vec<u32>>,
+    /// 0-indexed page -> project boxes sorted by y coordinate
     pages: Vec<Vec<SyncBox>>,
 }
 
 impl SyncTexIndex {
-    /// Parse a `.synctex.gz` or uncompressed `.synctex` file.
+    /// Parse an uncompressed `.synctex` or gzipped `.synctex.gz` file.
     /// `alias_map` maps any synthetic wrapper file path (e.g. from precompiled `.fmt` builds)
     /// back to the true canonical source file path.
     pub fn load(
         path: &Path,
         cwd: &Path,
+        project_root: &Path,
         alias_map: &HashMap<PathBuf, PathBuf>,
     ) -> std::io::Result<Self> {
-        let file = File::open(path)?;
         let is_gz = path
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("gz"));
 
         let content = if is_gz {
+            let file = File::open(path)?;
             let mut decoder = GzDecoder::new(BufReader::new(file));
             let mut buf = Vec::with_capacity(64 * 1024);
             decoder.read_to_end(&mut buf)?;
             buf
         } else {
-            let mut reader = BufReader::new(file);
-            let mut buf = Vec::with_capacity(64 * 1024);
-            reader.read_to_end(&mut buf)?;
-            buf
+            std::fs::read(path)?
         };
 
-        Ok(Self::parse_bytes(&content, cwd, alias_map))
+        Ok(Self::parse_bytes(&content, cwd, project_root, alias_map))
     }
 
     pub fn parse_bytes(
         bytes: &[u8],
         cwd: &Path,
+        project_root: &Path,
         alias_map: &HashMap<PathBuf, PathBuf>,
     ) -> Self {
-        let mut inputs: HashMap<u32, PathBuf> = HashMap::new();
-        let mut path_to_tags: HashMap<PathBuf, Vec<u32>> = HashMap::new();
-        let mut by_tag_line: HashMap<(u32, u32), LineAnchor> = HashMap::new();
+        let mut inputs: FxHashMap<u32, PathBuf> = FxHashMap::default();
+        let mut tag_in_project: FxHashMap<u32, bool> = FxHashMap::default();
+        let mut path_to_tags: FxHashMap<PathBuf, Vec<u32>> = FxHashMap::default();
+        let mut by_tag_line: FxHashMap<(u32, u32), LineAnchor> = FxHashMap::default();
         let mut pages: Vec<Vec<SyncBox>> = Vec::new();
 
         let mut magnification: f64 = 1000.0;
@@ -111,36 +111,36 @@ impl SyncTexIndex {
         let mut last_height: i64 = 0;
         let mut last_depth: i64 = 0;
         // Track enclosing hbox (height, depth) so baseline nodes inherit real line bounds
-        let mut hbox_stack: Vec<(f64, f64)> = Vec::new();
+        let mut hbox_stack: Vec<(f32, f32)> = Vec::with_capacity(32);
 
-        // Compute scale factor once content starts:
         // SyncTeX stores TeX scaled points (sp), where 1 bp (PDF point) = 65536 * 72.27 / 72 = 65781.76 sp.
         let mut scale: f64 = 1.0 / 65781.76;
+        let mut x_off_scaled: f64 = 0.0;
+        let mut y_off_scaled: f64 = 0.0;
 
-        let cursor = std::io::Cursor::new(bytes);
-        for line_res in BufReader::new(cursor).split(b'\n') {
-            let Ok(mut raw) = line_res else { break };
-            if raw.last() == Some(&b'\r') {
-                raw.pop();
-            }
+        for raw_line in bytes.split(|&b| b == b'\n') {
+            let raw = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
             if raw.is_empty() {
                 continue;
             }
 
             // `Input:<tag>:<path>` can appear both in the preamble AND lazily inside `Content:`
-            // whenever TeX opens an `\input` file!
             if let Some(rest) = raw.strip_prefix(b"Input:") {
-                if let Some(colon) = rest.iter().position(|&b| b == b':') {
+                if let Some(colon) = memchr::memchr(b':', rest) {
                     if let Ok(tag_str) = std::str::from_utf8(&rest[..colon]) {
                         if let Ok(tag) = tag_str.parse::<u32>() {
-                            let raw_path =
-                                String::from_utf8_lossy(&rest[colon + 1..]).into_owned();
-                            let resolved = normalize_input_path(&raw_path, cwd, alias_map);
-                            path_to_tags
-                                .entry(resolved.clone())
-                                .or_default()
-                                .push(tag);
-                            inputs.insert(tag, resolved);
+                            let raw_path = String::from_utf8_lossy(&rest[colon + 1..]);
+                            let resolved =
+                                normalize_input_path(&raw_path, cwd, project_root, alias_map);
+                            let in_proj = resolved.starts_with(project_root);
+                            tag_in_project.insert(tag, in_proj);
+                            if in_proj {
+                                path_to_tags
+                                    .entry(resolved.clone())
+                                    .or_default()
+                                    .push(tag);
+                                inputs.insert(tag, resolved);
+                            }
                         }
                     }
                 }
@@ -151,6 +151,8 @@ impl SyncTexIndex {
                 if raw == b"Content:" {
                     in_content = true;
                     scale = (unit * magnification / 1000.0) / 65781.76;
+                    x_off_scaled = x_offset * scale;
+                    y_off_scaled = y_offset * scale;
                     continue;
                 }
                 if let Some(rest) = raw.strip_prefix(b"Magnification:") {
@@ -177,18 +179,15 @@ impl SyncTexIndex {
                 continue;
             }
 
-            // Inside Content section
             if raw == b"Postamble:" {
                 break;
             }
             let first = raw[0];
             match first {
                 b'{' => {
-                    if let Ok(page_num) = std::str::from_utf8(&raw[1..])
-                        .unwrap_or("")
-                        .trim()
-                        .parse::<usize>()
-                    {
+                    let mut idx = 1;
+                    if let Some(page_num) = parse_u32(raw, &mut idx) {
+                        let page_num = page_num as usize;
                         if page_num >= 1 {
                             while pages.len() < page_num {
                                 pages.push(Vec::new());
@@ -224,11 +223,8 @@ impl SyncTexIndex {
                         &mut last_height,
                         &mut last_depth,
                     ) {
-                        let x = (h_sp as f64) * scale + x_offset * scale;
-                        let y = (v_sp as f64) * scale + y_offset * scale;
-                        let w = (w_sp as f64).abs() * scale;
-                        let mut h = (ht_sp as f64).abs() * scale;
-                        let mut d = (dp_sp as f64).abs() * scale;
+                        let mut h = ((ht_sp as f64).abs() * scale) as f32;
+                        let mut d = ((dp_sp as f64).abs() * scale) as f32;
 
                         if first == b'(' {
                             hbox_stack.push((h, d));
@@ -239,7 +235,15 @@ impl SyncTexIndex {
                             }
                         }
 
-                        // Priority for forward search: prefer leaf x/$/k/g nodes (which carry exact source line!) over enclosing hbox `(`
+                        // Skip TeX Live system macro tags that can never match project source files.
+                        if !tag_in_project.get(&tag).copied().unwrap_or(false) {
+                            continue;
+                        }
+
+                        let x = ((h_sp as f64) * scale + x_off_scaled) as f32;
+                        let y = ((v_sp as f64) * scale + y_off_scaled) as f32;
+                        let w = ((w_sp as f64).abs() * scale) as f32;
+
                         let priority = match first {
                             b'x' | b'$' => 4,
                             b'k' | b'g' => 3,
@@ -252,7 +256,7 @@ impl SyncTexIndex {
                             .and_modify(|existing| {
                                 if priority > existing.priority {
                                     *existing = LineAnchor {
-                                        page,
+                                        page: page as u32,
                                         x,
                                         y,
                                         priority,
@@ -260,24 +264,23 @@ impl SyncTexIndex {
                                 }
                             })
                             .or_insert(LineAnchor {
-                                page,
+                                page: page as u32,
                                 x,
                                 y,
                                 priority,
                             });
 
-                        // Record hboxes and content nodes (skip huge outer page vboxes `[` for inverse)
                         if line > 0 && (is_hbox || matches!(first, b'x' | b'$' | b'k')) {
                             pages[page - 1].push(SyncBox {
                                 tag,
                                 line,
-                                column: col,
+                                column: col.min(u16::MAX as u32) as u16,
+                                is_leaf: !is_hbox,
                                 x,
                                 y,
                                 w,
                                 h,
                                 d,
-                                is_leaf: !is_hbox,
                             });
                         }
                     }
@@ -286,13 +289,11 @@ impl SyncTexIndex {
             }
         }
 
-        // Sort boxes by `y` coordinate on every page so inverse search uses O(log N) binary search!
         for page_boxes in &mut pages {
-            page_boxes.sort_by(|a, b| a.y.total_cmp(&b.y));
+            page_boxes.sort_unstable_by(|a, b| a.y.total_cmp(&b.y));
         }
 
-        // Build sorted line lookup per tag for nearest-line fallback
-        let mut lines_by_tag: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut lines_by_tag: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
         for &(tag, line) in by_tag_line.keys() {
             lines_by_tag.entry(tag).or_default().push(line);
         }
@@ -316,23 +317,21 @@ impl SyncTexIndex {
 
     /// O(1) exact or O(log L) nearest-line forward search (source -> PDF coordinates).
     pub fn forward(&self, canonical_file: &Path, line: usize, _column: usize) -> Option<ForwardResult> {
-        let tags = self.find_tags(canonical_file)?;
+        let tags = self.path_to_tags.get(canonical_file)?;
         let target_line = line as u32;
 
-        // 1. Exact line match
-        for &tag in &tags {
+        for &tag in tags {
             if let Some(anchor) = self.by_tag_line.get(&(tag, target_line)) {
                 return Some(ForwardResult {
-                    page: anchor.page,
-                    x: anchor.x,
-                    y: anchor.y,
+                    page: anchor.page as usize,
+                    x: anchor.x as f64,
+                    y: anchor.y as f64,
                 });
             }
         }
 
-        // 2. Nearest line match in the same file
         let mut best: Option<(u32, LineAnchor)> = None;
-        for &tag in &tags {
+        for &tag in tags {
             let Some(lines) = self.lines_by_tag.get(&tag) else {
                 continue;
             };
@@ -350,48 +349,36 @@ impl SyncTexIndex {
         }
 
         best.map(|(_, a)| ForwardResult {
-            page: a.page,
-            x: a.x,
-            y: a.y,
+            page: a.page as usize,
+            x: a.x as f64,
+            y: a.y as f64,
         })
     }
 
     /// Sub-microsecond O(log N) inverse search (PDF page + point -> canonical source file + line).
-    pub fn inverse(&self, page: usize, x: f64, y: f64, project_root: &Path) -> Option<(PathBuf, usize, usize)> {
+    pub fn inverse(&self, page: usize, x: f64, y: f64) -> Option<(&Path, usize, usize)> {
         let boxes = self.pages.get(page.checked_sub(1)?)?;
         if boxes.is_empty() {
             return None;
         }
+        let xf = x as f32;
+        let yf = y as f32;
 
-        // Binary-search a vertical window [y - 28pt, y + 28pt] first (covers 99.9% of clicks in ~15 iterations!)
-        let lo = boxes.partition_point(|b| b.y < y - 28.0);
-        let hi = boxes.partition_point(|b| b.y <= y + 28.0);
+        let lo = boxes.partition_point(|b| b.y < yf - 28.0);
+        let hi = boxes.partition_point(|b| b.y <= yf + 28.0);
         let window = &boxes[lo..hi];
 
-        if let Some(hit) = self.search_boxes(window, x, y, project_root) {
+        if let Some(hit) = self.search_boxes(window, xf, yf) {
             return Some(hit);
         }
-        // Fallback to full page if click was in a large margin
-        self.search_boxes(boxes, x, y, project_root)
+        self.search_boxes(boxes, xf, yf)
     }
 
-    fn search_boxes(
-        &self,
-        boxes: &[SyncBox],
-        x: f64,
-        y: f64,
-        project_root: &Path,
-    ) -> Option<(PathBuf, usize, usize)> {
-        let mut best_inside: Option<(bool, f64, &SyncBox)> = None;
-        let mut best_near: Option<(f64, &SyncBox)> = None;
+    fn search_boxes(&self, boxes: &[SyncBox], x: f32, y: f32) -> Option<(&Path, usize, usize)> {
+        let mut best_inside: Option<(bool, f32, &SyncBox)> = None;
+        let mut best_near: Option<(f32, &SyncBox)> = None;
 
         for b in boxes {
-            let Some(input) = self.inputs.get(&b.tag) else {
-                continue;
-            };
-            if !input.starts_with(project_root) {
-                continue;
-            }
             let top = b.y - b.h;
             let bottom = b.y + b.d;
             let left = b.x;
@@ -401,7 +388,7 @@ impl SyncTexIndex {
             let pad_x = if b.w == 0.0 { 8.0 } else { 1.5 };
 
             if x >= left - pad_x && x <= right + pad_x && y >= top - pad_y && y <= bottom + pad_y {
-                let area = (b.w.max(1.0)) * ((b.h + b.d).max(1.0));
+                let area = b.w.max(1.0) * (b.h + b.d).max(1.0);
                 let better = match best_inside {
                     None => true,
                     Some((prev_leaf, prev_area, _)) => {
@@ -414,58 +401,45 @@ impl SyncTexIndex {
                 }
             }
 
-            let dx = if x < left {
-                left - x
-            } else if x > right {
-                x - right
-            } else {
-                0.0
-            };
-            let dy = if y < top {
-                top - y
-            } else if y > bottom {
-                y - bottom
-            } else {
-                0.0
-            };
-            let dist2 = dx * dx + (dy * 1.5) * (dy * 1.5);
-            if best_near.is_none_or(|(d, _)| dist2 < d) {
-                best_near = Some((dist2, b));
+            if best_inside.is_none() {
+                let dx = if x < left {
+                    left - x
+                } else if x > right {
+                    x - right
+                } else {
+                    0.0
+                };
+                let dy = if y < top {
+                    top - y
+                } else if y > bottom {
+                    y - bottom
+                } else {
+                    0.0
+                };
+                let dist2 = dx * dx + (dy * 1.5) * (dy * 1.5);
+                if best_near.is_none_or(|(d, _)| dist2 < d) {
+                    best_near = Some((dist2, b));
+                }
             }
         }
 
-        let chosen = best_inside.map(|(_, _, b)| b).or_else(|| best_near.map(|(_, b)| b))?;
-        let path = self.inputs.get(&chosen.tag)?.clone();
+        let chosen = best_inside
+            .map(|(_, _, b)| b)
+            .or_else(|| best_near.map(|(_, b)| b))?;
+        let path = self.inputs.get(&chosen.tag)?.as_path();
         Some((path, chosen.line as usize, chosen.column.max(1) as usize))
-    }
-
-    fn find_tags(&self, canonical_file: &Path) -> Option<Vec<u32>> {
-        if let Some(tags) = self.path_to_tags.get(canonical_file) {
-            return Some(tags.clone());
-        }
-        // Fallback suffix match in case of symlink / relative path normalization differences
-        let mut matched = Vec::new();
-        for (path, tags) in &self.path_to_tags {
-            if path == canonical_file {
-                matched.extend_from_slice(tags);
-            }
-        }
-        if matched.is_empty() {
-            None
-        } else {
-            Some(matched)
-        }
     }
 }
 
 fn normalize_input_path(
     raw: &str,
     cwd: &Path,
+    project_root: &Path,
     alias_map: &HashMap<PathBuf, PathBuf>,
 ) -> PathBuf {
-    let raw_path = PathBuf::from(raw);
+    let raw_path = Path::new(raw);
     let joined = if raw_path.is_absolute() {
-        raw_path
+        raw_path.to_path_buf()
     } else {
         cwd.join(raw_path)
     };
@@ -473,11 +447,14 @@ fn normalize_input_path(
     if let Some(aliased) = alias_map.get(&clean) {
         return aliased.clone();
     }
-    if let Ok(canon) = crate::workspace::canonical_path(&clean) {
-        if let Some(aliased) = alias_map.get(&canon) {
-            return aliased.clone();
+    // Avoid `canonicalize` syscalls for system TeX Live files outside project_root/alias_map.
+    if clean.starts_with(project_root) || !alias_map.is_empty() {
+        if let Ok(canon) = crate::workspace::canonical_path(&clean) {
+            if let Some(aliased) = alias_map.get(&canon) {
+                return aliased.clone();
+            }
+            return canon;
         }
-        return canon;
     }
     clean
 }
@@ -498,6 +475,7 @@ fn clean_path(path: &Path) -> PathBuf {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[inline]
 fn parse_record(
     bytes: &[u8],
     has_box: bool,

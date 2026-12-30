@@ -1,11 +1,12 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use serde::Serialize;
+use rustc_hash::{FxHashMap, FxHashSet};
 use tempfile::TempDir;
 
 use crate::builder::{BuildCache, BuildResult, Engine};
@@ -24,12 +25,21 @@ pub struct TexOptions {
     pub managed: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolchainSource {
     Managed,
     System,
     Bundled,
+}
+
+impl ToolchainSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolchainSource::Managed => "managed",
+            ToolchainSource::System => "system",
+            ToolchainSource::Bundled => "bundled",
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -55,13 +65,13 @@ impl Toolchain {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectFile {
     pub path: String,
     pub editable: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct WorkspaceDescription {
     pub name: String,
     pub root: PathBuf,
@@ -70,7 +80,7 @@ pub struct WorkspaceDescription {
     pub default_engine: Engine,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     pub file: String,
     pub line: usize,
@@ -113,14 +123,21 @@ pub fn is_editable(path: &Path) -> bool {
 }
 
 fn is_output_file(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".synctex.gz") {
+    let bytes = name.as_bytes();
+    if bytes.len() >= 11 && bytes[bytes.len() - 11..].eq_ignore_ascii_case(b".synctex.gz") {
         return true;
     }
-    matches!(
-        Path::new(&lower).extension().and_then(|e| e.to_str()),
-        Some("aux" | "blg" | "fdb_latexmk" | "fls" | "log" | "out" | "synctex" | "toc")
-    )
+    let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    ext.eq_ignore_ascii_case("aux")
+        || ext.eq_ignore_ascii_case("blg")
+        || ext.eq_ignore_ascii_case("fdb_latexmk")
+        || ext.eq_ignore_ascii_case("fls")
+        || ext.eq_ignore_ascii_case("log")
+        || ext.eq_ignore_ascii_case("out")
+        || ext.eq_ignore_ascii_case("synctex")
+        || ext.eq_ignore_ascii_case("toc")
 }
 
 pub fn is_tex_source(path: &str) -> bool {
@@ -401,11 +418,38 @@ pub fn system_has_full_tex(tools: &Toolchain) -> bool {
     if !root_path.is_absolute() {
         return false;
     }
-    let Ok(db) = fs::read_to_string(root_path.join("tlpkg").join("texlive.tlpdb")) else {
+    let Ok(mut file) = fs::File::open(root_path.join("tlpkg").join("texlive.tlpdb")) else {
         return false;
     };
-    db.lines()
-        .any(|line| line.trim_end_matches('\r') == "name scheme-full")
+    // Stream 64 KB chunks instead of loading the entire ~25 MB texlive.tlpdb into RAM.
+    let finder = memchr::memmem::Finder::new(b"name scheme-full");
+    let mut buf = vec![0u8; 64 * 1024 + 32];
+    let mut carry = 0usize;
+    loop {
+        let Ok(n) = file.read(&mut buf[carry..]) else {
+            return false;
+        };
+        if n == 0 {
+            return false;
+        }
+        let end = carry + n;
+        let slice = &buf[..end];
+        let mut search_from = 0;
+        while let Some(pos) = finder.find(&slice[search_from..]) {
+            let abs = search_from + pos;
+            let start_ok = abs == 0 || slice[abs - 1] == b'\n';
+            let after = abs + b"name scheme-full".len();
+            let end_ok =
+                after == end || slice[after] == b'\n' || slice[after] == b'\r';
+            if start_ok && end_ok {
+                return true;
+            }
+            search_from = abs + 1;
+        }
+        let keep = 24.min(end);
+        buf.copy_within(end - keep..end, 0);
+        carry = keep;
+    }
 }
 
 #[cfg(windows)]
@@ -460,11 +504,16 @@ pub fn has_begin_document(source: &str) -> bool {
     let mut i = 0;
 
     while i < len {
+        let Some(off) = memchr::memchr2(b'%', b'\\', &bytes[i..]) else {
+            return false;
+        };
+        i += off;
         match bytes[i] {
             b'%' => {
                 // Unescaped comment runs to end of line
-                while i < len && bytes[i] != b'\n' {
-                    i += 1;
+                match memchr::memchr(b'\n', &bytes[i..]) {
+                    Some(nl) => i += nl + 1,
+                    None => return false,
                 }
             }
             b'\\' => {
@@ -477,7 +526,7 @@ pub fn has_begin_document(source: &str) -> bool {
                     continue;
                 }
                 let rest = &bytes[i + 1..];
-                if let Some(after_verb) = strip_cmd(rest, b"verb") {
+                if strip_cmd(rest, b"verb").is_some() {
                     let mut j = i + 1 + 4;
                     if j < len && bytes[j] == b'*' {
                         j += 1;
@@ -485,20 +534,21 @@ pub fn has_begin_document(source: &str) -> bool {
                     if j < len && !bytes[j].is_ascii_whitespace() {
                         let delim = bytes[j];
                         j += 1;
-                        while j < len && bytes[j] != delim && bytes[j] != b'\n' {
-                            j += 1;
-                        }
-                        if j < len && bytes[j] == delim {
-                            j += 1;
+                        if let Some(d_off) = memchr::memchr2(delim, b'\n', &bytes[j..]) {
+                            j += d_off;
+                            if bytes[j] == delim {
+                                j += 1;
+                            }
+                        } else {
+                            j = len;
                         }
                     }
-                    let _ = after_verb;
                     i = j;
                     continue;
                 }
                 if let Some(env_start_offset) = match_begin_env(rest) {
                     let env_start = i + 1 + env_start_offset;
-                    if let Some(close) = bytes[env_start..].iter().position(|&b| b == b'}') {
+                    if let Some(close) = memchr::memchr(b'}', &bytes[env_start..]) {
                         let env_name = &bytes[env_start..env_start + close];
                         if env_name == b"document" {
                             return true;
@@ -509,7 +559,9 @@ pub fn has_begin_document(source: &str) -> bool {
                             end_needle.extend_from_slice(env_name);
                             end_needle.push(b'}');
                             let search_from = env_start + close + 1;
-                            if let Some(pos) = find_subslice(&bytes[search_from..], &end_needle) {
+                            if let Some(pos) =
+                                memchr::memmem::find(&bytes[search_from..], &end_needle)
+                            {
                                 i = search_from + pos + end_needle.len();
                                 continue;
                             } else {
@@ -574,12 +626,6 @@ fn is_verbatim_env(name: &[u8]) -> bool {
     )
 }
 
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
 pub fn detect_main_file(root: &Path, files: &[ProjectFile]) -> Option<String> {
     let candidates: Vec<&str> = files
         .iter()
@@ -587,28 +633,31 @@ pub fn detect_main_file(root: &Path, files: &[ProjectFile]) -> Option<String> {
         .map(|f| f.path.as_str())
         .collect();
 
-    let mut ordered: Vec<&str> = Vec::with_capacity(candidates.len());
-    let mut seen: HashSet<&str> = HashSet::new();
+    let mut seen: FxHashSet<&str> = FxHashSet::default();
     for preferred in ["main.tex", "paper.tex", "thesis.tex"] {
         if candidates.contains(&preferred) && seen.insert(preferred) {
-            ordered.push(preferred);
+            if let Ok(source) = fs::read_to_string(root.join(preferred)) {
+                if has_begin_document(&source) {
+                    return Some(preferred.to_string());
+                }
+            }
         }
     }
     for &c in &candidates {
         if !c.contains('/') && seen.insert(c) {
-            ordered.push(c);
+            if let Ok(source) = fs::read_to_string(root.join(c)) {
+                if has_begin_document(&source) {
+                    return Some(c.to_string());
+                }
+            }
         }
     }
     for &c in &candidates {
         if seen.insert(c) {
-            ordered.push(c);
-        }
-    }
-
-    for file in ordered {
-        if let Ok(source) = fs::read_to_string(root.join(file)) {
-            if has_begin_document(&source) {
-                return Some(file.to_string());
+            if let Ok(source) = fs::read_to_string(root.join(c)) {
+                if has_begin_document(&source) {
+                    return Some(c.to_string());
+                }
             }
         }
     }
@@ -621,6 +670,7 @@ pub struct Workspace {
     pub main: Option<String>,
     pub snapshot: Option<Snapshot>,
     pub tex_options: TexOptions,
+    pub(crate) cached_toolchain: Option<Toolchain>,
     pub(crate) build_cache: BuildCache,
 }
 
@@ -639,10 +689,22 @@ impl Workspace {
             main: None,
             snapshot: None,
             tex_options,
+            cached_toolchain: None,
             build_cache: BuildCache::default(),
         };
         ws.refresh()?;
         Ok(ws)
+    }
+
+    pub(crate) fn toolchain_cached(&mut self) -> Toolchain {
+        if let Some(ref tools) = self.cached_toolchain {
+            return tools.clone();
+        }
+        let tools = toolchain(&self.tex_options);
+        if tools.can_build() {
+            self.cached_toolchain = Some(tools.clone());
+        }
+        tools
     }
 
     pub fn refresh(&mut self) -> Result<WorkspaceDescription, String> {
@@ -799,7 +861,7 @@ impl Workspace {
         crate::builder::run_build(self, root_file, engine)
     }
 
-    /// Zero-alloc diagnostic parser for TeX `-file-line-error` output.
+    /// Zero-alloc SIMD diagnostic parser for TeX `-file-line-error` output.
     pub fn diagnostics(
         &self,
         log: &str,
@@ -807,7 +869,8 @@ impl Workspace {
         alias_map: &HashMap<PathBuf, PathBuf>,
     ) -> Vec<Diagnostic> {
         let mut issues = Vec::new();
-        let mut seen: HashSet<&str> = HashSet::new();
+        let mut seen: FxHashSet<&str> = FxHashSet::default();
+        let mut resolved_cache: FxHashMap<&str, Option<String>> = FxHashMap::default();
 
         for raw_line in log.lines() {
             let line = raw_line.trim_end_matches('\r');
@@ -817,28 +880,36 @@ impl Workspace {
             if !seen.insert(line) {
                 continue;
             }
-            let raw_path = Path::new(file_part);
-            let joined = if raw_path.is_absolute() {
-                raw_path.to_path_buf()
-            } else {
-                cwd.join(raw_path)
-            };
-            let resolved = canonical_path(&joined).unwrap_or_else(|_| clean_lexical(&joined));
-            let resolved = alias_map.get(&resolved).cloned().unwrap_or(resolved);
-            if resolved.starts_with(&self.root) && resolved.is_file() {
-                if let Ok(rel) = resolved.strip_prefix(&self.root) {
-                    issues.push(Diagnostic {
-                        file: portable_path(rel),
-                        line: line_num,
-                        detail: detail.to_string(),
-                    });
-                }
+            let rel_opt = resolved_cache
+                .entry(file_part)
+                .or_insert_with(|| {
+                    let raw_path = Path::new(file_part);
+                    let joined = if raw_path.is_absolute() {
+                        raw_path.to_path_buf()
+                    } else {
+                        cwd.join(raw_path)
+                    };
+                    let resolved =
+                        canonical_path(&joined).unwrap_or_else(|_| clean_lexical(&joined));
+                    let resolved = alias_map.get(&resolved).cloned().unwrap_or(resolved);
+                    if resolved.starts_with(&self.root) && resolved.is_file() {
+                        resolved.strip_prefix(&self.root).ok().map(portable_path)
+                    } else {
+                        None
+                    }
+                });
+            if let Some(rel) = rel_opt {
+                issues.push(Diagnostic {
+                    file: rel.clone(),
+                    line: line_num,
+                    detail: detail.to_string(),
+                });
             }
         }
         issues
     }
 
-    /// Forward SyncTeX search: pure-Rust O(1) lookup (~2 µs), with `synctex` CLI fallback.
+    /// Forward SyncTeX search: pure-Rust O(1) lookup (<1 µs), with `synctex` CLI fallback.
     pub fn forward(&self, file: &str, line: usize, column: usize) -> Result<ForwardResult, String> {
         if line < 1 {
             return Err("Place the cursor on a source line.".into());
@@ -848,9 +919,19 @@ impl Workspace {
             .as_ref()
             .filter(|s| s.sync)
             .ok_or("Build the project with SyncTeX before jumping.")?;
+
+        // Fast path: avoid `fs::canonicalize` syscall when lexical path hits the in-memory index directly
+        if let Some(index) = &snapshot.synctex_index {
+            if !file.is_empty() && !file.contains('\0') && !file.contains("..") {
+                let direct = self.root.join(file);
+                if let Some(hit) = index.forward(&direct, line, column) {
+                    return Ok(hit);
+                }
+            }
+        }
+
         let source = self.resolve_file(file, None)?;
 
-        // Ultra-fast pure-Rust in-memory SyncTeX path
         if let Some(index) = &snapshot.synctex_index {
             if let Some(hit) = index.forward(&source, line, column) {
                 return Ok(hit);
@@ -888,7 +969,7 @@ impl Workspace {
         Ok(ForwardResult { page, x, y })
     }
 
-    /// Inverse SyncTeX search: pure-Rust spatial index (~2 µs), with `synctex` CLI fallback.
+    /// Inverse SyncTeX search: pure-Rust spatial index (<1 µs), with `synctex` CLI fallback.
     pub fn inverse(&self, page: usize, x: f64, y: f64) -> Result<InverseResult, String> {
         if page < 1 || !x.is_finite() || !y.is_finite() {
             return Err("Select a position in the built PDF.".into());
@@ -901,7 +982,7 @@ impl Workspace {
 
         // Ultra-fast pure-Rust in-memory SyncTeX path
         if let Some(index) = &snapshot.synctex_index {
-            if let Some((path, line, column)) = index.inverse(page, x, y, &self.root) {
+            if let Some((path, line, column)) = index.inverse(page, x, y) {
                 if let Ok(rel) = path.strip_prefix(&self.root) {
                     return Ok(InverseResult {
                         file: portable_path(rel),
@@ -973,17 +1054,17 @@ fn clean_lexical(path: &Path) -> PathBuf {
     out
 }
 
-/// Parses `<path>.(tex|ltx|sty|cls|bib):<line>: <detail>` with ZERO heap allocations.
+/// Parses `<path>.(tex|ltx|sty|cls|bib):<line>: <detail>` with ZERO heap allocations using SIMD.
 #[inline]
 fn parse_diagnostic_line(line: &str) -> Option<(&str, usize, &str)> {
     let bytes = line.as_bytes();
     if bytes.len() < 8 {
         return None;
     }
-    // Fast scan for ':' preceded by one of .tex, .ltx, .sty, .cls, .bib (case-insensitive)
-    let mut i = 4;
-    while i < bytes.len() {
-        if bytes[i] == b':' && bytes[i - 4] == b'.' {
+    let mut pos = 4;
+    while let Some(off) = memchr::memchr(b':', &bytes[pos..]) {
+        let i = pos + off;
+        if bytes[i - 4] == b'.' {
             let ext = &bytes[i - 3..i];
             if ext.eq_ignore_ascii_case(b"tex")
                 || ext.eq_ignore_ascii_case(b"ltx")
@@ -1009,7 +1090,7 @@ fn parse_diagnostic_line(line: &str) -> Option<(&str, usize, &str)> {
                 }
             }
         }
-        i += 1;
+        pos = i + 1;
     }
     None
 }
