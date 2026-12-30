@@ -440,14 +440,15 @@ async function configureTex(root) {
     TEXMFCONFIG: join(root, 'texmf-config'),
     TEXMFVAR: join(root, 'texmf-var')
   };
+  const selfUpdate = ['--repository', repository, 'update', '--self'];
   const install = ['--repository', repository, 'install', ...extraPackages];
   if (windows) {
-    run(join(perlBin, 'perl.exe'), [join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl'), ...install], { env });
+    const tlmgrScript = join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl');
+    run(join(perlBin, 'perl.exe'), [tlmgrScript, ...selfUpdate], { env });
+    run(join(perlBin, 'perl.exe'), [tlmgrScript, ...install], { env });
   } else {
     const tlmgr = join(bin, 'tlmgr');
-    if (process.platform === 'darwin') {
-      run(tlmgr, ['--repository', repository, 'update', '--self'], { env });
-    }
+    run(tlmgr, selfUpdate, { env });
     run(tlmgr, install, { env });
   }
   await trimTexTree(root, env);
@@ -521,7 +522,7 @@ export async function stageBundledTex() {
       '',
       'Added TeX Live packages: ' + extraPackages.join(', ') + '.',
       'Package repository: ' + repository,
-      ...(process.platform === 'darwin' ? ['The TeX Live package manager was updated before adding packages.'] : []),
+      'The TeX Live package manager was updated before adding packages.',
       windows ? 'The Windows Perl runtime is supplied by TeX Live.' :
         'The Perl ' + perlVersion + ' license notices (Artistic and Copying) are in the perl directory. Upstream source: ' + perlSource + ' (SHA-256: ' + perlHash + ').',
       ...(linux ? ['The libxcrypt source archive and license notices are in the linux-compat directory.'] : []),
