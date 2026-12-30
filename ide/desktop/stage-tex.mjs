@@ -468,17 +468,19 @@ async function configureTex(root) {
     const updater = join(root, 'temp', 'updater-w32');
     if (await access(updater).then(() => true, () => false)) {
       const script = await readFile(updater, 'utf8');
-      const updateSection = script.split(':rollback')[0];
+      const updateSection = script.split(/^:rollback\b/m)[0];
       const tarMatch = updateSection.match(/for %%I in \(([^)]+)\)/);
       const tlpMatch = updateSection.match(/_include_tlpobj\s+([^\r\n]+)/);
-      if (tarMatch) {
-        for (const tarName of tarMatch[1].trim().split(/\s+/)) {
-          run(join(root, 'temp', 'tar.exe'), ['-xmf', join('temp', tarName)], { cwd: root, env });
-        }
+      if (!tarMatch || !tlpMatch) {
+        throw new Error('Could not parse Windows tlmgr self-updater script');
       }
-      if (tlpMatch) {
-        run(perlExe, [tlmgrScript, '_include_tlpobj', ...tlpMatch[1].trim().split(/\s+/)], { cwd: root, env });
+      const tars = tarMatch[1].trim().split(/\s+/);
+      const tlpobjs = tlpMatch[1].trim().split(/\s+/);
+      for (const tarName of tars) {
+        run(join(root, 'temp', 'tar.exe'), ['-xmf', join('temp', tarName)], { cwd: root, env });
       }
+      run(perlExe, [tlmgrScript, '_include_tlpobj', ...tlpobjs], { cwd: root, env });
+      console.log('Applied Windows tlmgr self-update:', tars.join(', '), '->', tlpobjs.join(', '));
       await rm(join(root, 'temp'), { recursive: true, force: true });
     }
     run(perlExe, [tlmgrScript, ...install], { env });
