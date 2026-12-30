@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, chmod, copyFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
@@ -27,7 +27,7 @@ const libcryptSource = 'https://github.com/besser82/libxcrypt/releases/download/
 const libcryptHash = '80304b9c306ea799327f01d9a7549bdb28317789182631f1b54f4511b4206dd6';
 const repository = 'https://ctan.math.illinois.edu/systems/texlive/tlnet';
 const extraPackages = ['ieeetran', 'libertinus', 'libertinus-type1', 'marvosym', 'pgfplots', 'synctex'];
-const trimVersion = 'trim-v6';
+const trimVersion = 'trim-v7';
 
 const optionalTinyTexPackages = [
   'roboto', 'libertine', 'tex-gyre', 'newtx', 'stix', 'tipa', 'ucs', 'mhchem',
@@ -145,6 +145,26 @@ async function removeMatchingFiles(directory, predicate) {
   }
 }
 
+async function removeBrokenSymlinks(directory) {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const full = join(directory, entry.name);
+    if (entry.isSymbolicLink()) {
+      const ok = await stat(full).then(() => true, () => false);
+      if (!ok) {
+        await rm(full, { force: true });
+      }
+    } else if (entry.isDirectory()) {
+      await removeBrokenSymlinks(full);
+    }
+  }
+}
+
 /**
  * Trims non-runtime bloat and optional niche font/class packages from the staged TinyTeX tree
  * while keeping pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, SyncTeX, latexmk, tlmgr,
@@ -220,16 +240,7 @@ export async function trimTexTree(root, env) {
     await rm(join(root, rel), { recursive: true, force: true });
   }
 
-  // Deduplicate pdftex_dl14.map -> pdftex.map on Unix
-  if (!windows) {
-    const pdftexMapDir = join(root, 'texmf-var', 'fonts', 'map', 'pdftex', 'updmap');
-    const dl14 = join(pdftexMapDir, 'pdftex_dl14.map');
-    const mainMap = join(pdftexMapDir, 'pdftex.map');
-    if (await access(mainMap).then(() => true, () => false)) {
-      await rm(dl14, { force: true });
-      await symlink('pdftex.map', dl14);
-    }
-  }
+  // Note: updmap-sys already symlinks pdftex.map -> pdftex_dl14.map on Unix, so keep both intact.
 
   // Remove stale cached remote CTAN tlpdb files (keep local tlpkg/texlive.tlpdb!)
   for (const entry of await readdir(join(root, 'tlpkg')).catch(() => [])) {
@@ -316,7 +327,8 @@ export async function trimTexTree(root, env) {
   // Deduplicate luatex -> luahbtex symlink on Unix and drop compile-time/bitmap/plain-tex binaries
   const ext = windows ? '.exe' : '';
   for (const unusedBin of [
-    'teckit_compile', 'gftodvi', 'gftopk', 'gftype', 'pktogf', 'pktype', 'mft', 'afm2tfm', 'dvips', 'mf', 'mf-nowin', 'tex'
+    'teckit_compile', 'gftodvi', 'gftopk', 'gftype', 'pktogf', 'pktype', 'mft', 'afm2tfm',
+    'dvips', 'mf', 'mf-nowin', 'inimf', 'tex', 'initex'
   ]) {
     await rm(join(bin, unusedBin + ext), { force: true });
   }
@@ -422,6 +434,11 @@ export async function trimTexTree(root, env) {
     }
   }
 
+  // Remove any dangling or circular symlinks left after package/binary pruning (required by macOS codesign --strict)
+  if (!windows) {
+    await removeBrokenSymlinks(root);
+  }
+
   // Refresh kpathsea ls-R index after trimming
   try {
     run(join(bin, windows ? 'mktexlsr.exe' : 'mktexlsr'), [], { env });
@@ -443,9 +460,28 @@ async function configureTex(root) {
   const selfUpdate = ['--repository', repository, 'update', '--self'];
   const install = ['--repository', repository, 'install', ...extraPackages];
   if (windows) {
+    const perlExe = join(perlBin, 'perl.exe');
     const tlmgrScript = join(root, 'texmf-dist', 'scripts', 'texlive', 'tlmgr.pl');
-    run(join(perlBin, 'perl.exe'), [tlmgrScript, ...selfUpdate], { env });
-    run(join(perlBin, 'perl.exe'), [tlmgrScript, ...install], { env });
+    run(perlExe, [tlmgrScript, ...selfUpdate], { env });
+    // On Windows, `tlmgr.pl update --self` stages the infrastructure tarballs and updater script
+    // in `<root>/temp/updater-w32` for headless application outside the running tlmgr.pl process.
+    const updater = join(root, 'temp', 'updater-w32');
+    if (await access(updater).then(() => true, () => false)) {
+      const script = await readFile(updater, 'utf8');
+      const updateSection = script.split(':rollback')[0];
+      const tarMatch = updateSection.match(/for %%I in \(([^)]+)\)/);
+      const tlpMatch = updateSection.match(/_include_tlpobj\s+([^\r\n]+)/);
+      if (tarMatch) {
+        for (const tarName of tarMatch[1].trim().split(/\s+/)) {
+          run(join(root, 'temp', 'tar.exe'), ['-xmf', join('temp', tarName)], { cwd: root, env });
+        }
+      }
+      if (tlpMatch) {
+        run(perlExe, [tlmgrScript, '_include_tlpobj', ...tlpMatch[1].trim().split(/\s+/)], { cwd: root, env });
+      }
+      await rm(join(root, 'temp'), { recursive: true, force: true });
+    }
+    run(perlExe, [tlmgrScript, ...install], { env });
   } else {
     const tlmgr = join(bin, 'tlmgr');
     run(tlmgr, selfUpdate, { env });
